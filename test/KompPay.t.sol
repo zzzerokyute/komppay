@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {IKompPay} from "../src/IKompPay.sol";
 import {KompPay} from "../src/KompPay.sol";
 import {MockBurnToken} from "./mocks/MockBurnToken.sol";
+import {MockFeeToken} from "./mocks/MockFeeToken.sol";
 import {MockToken} from "./mocks/MockToken.sol";
 
 contract KompPayTest is Test {
@@ -68,5 +69,23 @@ contract KompPayTest is Test {
         assertEq(burning.balanceOf(address(burningPay)), 0);
         assertEq(burning.balanceOf(DEAD), deadBefore);
         assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
+    }
+
+    function test_subscribe_revertsWhenTheTokenTakesAFee() public {
+        MockFeeToken feeToken = new MockFeeToken(1);
+        KompPay feePay = new KompPay(address(feeToken));
+        bytes32 accountId = bytes32(uint256(1));
+
+        feeToken.mint(payer, PRICE);
+        vm.prank(payer);
+        feeToken.approve(address(feePay), PRICE);
+
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.FeeOnTransfer.selector, PRICE, PRICE - 1));
+        vm.prank(payer);
+        feePay.subscribe(accountId, 1);
+
+        assertEq(feePay.expiresAt(accountId), 0);
+        assertEq(feeToken.balanceOf(address(feePay)), 0);
+        assertEq(feeToken.balanceOf(payer), PRICE);
     }
 }

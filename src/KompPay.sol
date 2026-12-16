@@ -29,7 +29,10 @@ contract KompPay is IKompPay, ReentrancyGuard {
         if (months == 0) revert ZeroMonths();
 
         uint256 amount = PRICE * uint256(months);
+        uint256 balanceBefore = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
+        if (received != amount) revert FeeOnTransfer(amount, received);
 
         if (burnable) {
             if (!_tryBurn(amount)) revert BurnFailed();
