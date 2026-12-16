@@ -12,6 +12,8 @@ contract KompPay is IKompPay, ReentrancyGuard {
     uint256 public constant PRICE = 100_000 ether;
     uint256 public constant MONTH = 30 days;
 
+    address private constant DEAD = 0x000000000000000000000000000000000000dEaD;
+
     address public immutable token;
     bool public immutable burnable;
 
@@ -20,7 +22,7 @@ contract KompPay is IKompPay, ReentrancyGuard {
     constructor(address token_) {
         if (token_.code.length == 0) revert InvalidToken();
         token = token_;
-        burnable = false;
+        burnable = _tryBurn(0);
     }
 
     function subscribe(bytes32 accountId, uint8 months) external nonReentrant {
@@ -28,6 +30,15 @@ contract KompPay is IKompPay, ReentrancyGuard {
 
         uint256 amount = PRICE * uint256(months);
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+
+        if (burnable) {
+            if (!_tryBurn(amount)) revert BurnFailed();
+        } else {
+            IERC20(token).safeTransfer(DEAD, amount);
+        }
+
+        uint256 leftover = IERC20(token).balanceOf(address(this));
+        if (leftover != 0) revert HoldsTokens(leftover);
 
         uint256 start = expiresAt[accountId];
         if (block.timestamp > start) {
@@ -37,5 +48,13 @@ contract KompPay is IKompPay, ReentrancyGuard {
         expiresAt[accountId] = newExpiry;
 
         emit Subscribed(accountId, msg.sender, months, amount, newExpiry);
+    }
+
+    function _tryBurn(uint256 amount) private returns (bool) {
+        (bool ok, bytes memory data) = token.call(abi.encodeWithSignature("burn(uint256)", amount));
+        if (!ok) return false;
+        if (data.length == 0) return true;
+        if (data.length != 32) return false;
+        return abi.decode(data, (bool));
     }
 }
