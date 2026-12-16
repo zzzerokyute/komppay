@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 pragma solidity 0.8.28;
 
+import {Vm} from "forge-std/Vm.sol";
 import {KompPay} from "../src/KompPay.sol";
 
 contract TinyToken {
@@ -32,6 +33,8 @@ contract TinyToken {
 }
 
 contract KompPayHalmosTest {
+    Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
     uint256 private constant PRICE = 100_000 ether;
 
     TinyToken internal coin;
@@ -60,5 +63,29 @@ contract KompPayHalmosTest {
         assert(pay.expiresAt(accountId) > firstExpiry);
         assert(coin.balanceOf(address(pay)) == 0);
         assert(supplyBefore - coin.totalSupply() == paid);
+    }
+
+    function check_applyKeepsExpiry(uint256 nextPrice, uint8 months, bytes32 accountId) public {
+        if (months == 0 || nextPrice < PRICE / 2 || nextPrice > PRICE * 2) return;
+
+        pay.subscribe(accountId, months, type(uint256).max);
+        uint256 expiry = pay.expiresAt(accountId);
+        pay.proposePrice(nextPrice);
+        vm.warp(block.timestamp + 48 hours);
+        pay.applyPrice();
+
+        assert(pay.price() == nextPrice);
+        assert(pay.expiresAt(accountId) == expiry);
+        assert(pay.priceEffectiveAt() == 0);
+    }
+
+    function check_rejectOutOfBand(uint256 nextPrice) public {
+        if (nextPrice >= PRICE / 2 && nextPrice <= PRICE * 2) return;
+
+        uint256 before = pay.price();
+        (bool ok,) = address(pay).call(abi.encodeWithSignature("proposePrice(uint256)", nextPrice));
+        assert(!ok);
+        assert(pay.price() == before);
+        assert(pay.priceEffectiveAt() == 0);
     }
 }
