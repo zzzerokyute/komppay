@@ -8,7 +8,6 @@ import {KompPay} from "../src/KompPay.sol";
 import {MockBurnToken} from "./mocks/MockBurnToken.sol";
 
 contract KompPayHandler is StdUtils {
-    uint256 private constant PRICE = 100_000 ether;
     address private constant PAYER = address(0xCAFE);
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -18,19 +17,34 @@ contract KompPayHandler is StdUtils {
     uint256 public paid;
     uint256 public burned;
     bool public expiryDecreased;
+    bool public priceOutOfBand;
 
     bytes32[] internal _seen;
     mapping(bytes32 => bool) public known;
     mapping(bytes32 => uint256) public floor;
 
-    constructor(KompPay pay_, MockBurnToken token_) {
-        pay = pay_;
+    constructor(MockBurnToken token_) {
         token = token_;
+        pay = new KompPay(address(token_), address(this));
+    }
+
+    function setPrice(uint256 nextPrice) external {
+        uint256 before = pay.price();
+        uint256 floorPrice = before / 2;
+        if (floorPrice == 0) floorPrice = 1;
+        uint256 cap = before > type(uint256).max / 2 ? type(uint256).max : before * 2;
+        nextPrice = bound(nextPrice, floorPrice, cap);
+        if (pay.priceEffectiveAt() != 0) pay.cancelPrice();
+        pay.proposePrice(nextPrice);
+        VM.warp(block.timestamp + pay.PRICE_DELAY());
+        pay.applyPrice();
+        uint256 afterPrice = pay.price();
+        if (afterPrice == 0 || afterPrice < before / 2 || afterPrice > before * 2) priceOutOfBand = true;
     }
 
     function subscribe(bytes32 accountId, uint8 months) external {
         months = uint8(bound(uint256(months), 1, 255));
-        uint256 amount = PRICE * uint256(months);
+        uint256 amount = pay.price() * uint256(months);
         token.mint(PAYER, amount);
         VM.prank(PAYER);
         token.approve(address(pay), amount);
@@ -72,12 +86,13 @@ contract KompPayInvariantTest is Test {
 
     function setUp() public {
         token = new MockBurnToken();
-        pay = new KompPay(address(token), address(this));
-        handler = new KompPayHandler(pay, token);
+        handler = new KompPayHandler(token);
+        pay = handler.pay();
 
-        bytes4[] memory selectors = new bytes4[](2);
+        bytes4[] memory selectors = new bytes4[](3);
         selectors[0] = handler.subscribe.selector;
         selectors[1] = handler.warp.selector;
+        selectors[2] = handler.setPrice.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
         targetContract(address(handler));
     }
@@ -97,5 +112,10 @@ contract KompPayInvariantTest is Test {
 
     function invariant_paidMatchesSupplyDrop() public view {
         assertEq(handler.burned(), handler.paid());
+    }
+
+    function invariant_priceStaysInBand() public view {
+        assertFalse(handler.priceOutOfBand());
+        assertGt(pay.price(), 0);
     }
 }
