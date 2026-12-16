@@ -11,3 +11,8 @@ via_ir = false
 runs = 64
 depth = 15
 fail_on_revert = true
+
+[profile.halmos]
+out = "cache/halmos-out"
+dynamic_test_linking = false
+isolate = false
