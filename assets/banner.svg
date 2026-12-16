@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-label="komppay. paid months, burned in komp.">
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#d7e0ea" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="560" fill="#f6f4ee"/>
+  <rect width="1200" height="560" fill="url(#grid)"/>
+
+  <g fill="#111111" font-family="Arial Black, Impact, sans-serif">
+    <text x="72" y="268" font-size="92" letter-spacing="-2">komppay</text>
+  </g>
+  <text x="76" y="322" fill="#1c1c1c" font-family="Courier New, ui-monospace, monospace" font-size="28">paid months, burned in komp</text>
+
+  <g font-family="Courier New, ui-monospace, monospace" font-size="16" fill="#111111">
+    <rect x="76" y="358" width="168" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
+    <circle cx="98" cy="376" r="5" fill="#e23b2f"/>
+    <text x="114" y="382">100,000 komp</text>
+
+    <rect x="256" y="358" width="112" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
+    <text x="278" y="382">burned</text>
+
+    <rect x="380" y="358" width="118" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
+    <text x="402" y="382">30 days</text>
+  </g>
+
+  <g stroke="#111111" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M1092 286 v108 a18 18 0 0 0 18 18 h28" fill="none"/>
+
+    <rect x="680" y="188" width="220" height="156" rx="12" fill="#fbfbf8"/>
+    <rect x="696" y="204" width="188" height="108" rx="4" fill="#2f6fed" stroke="none"/>
+    <rect x="712" y="222" width="40" height="28" fill="#f6f4ee" stroke="none"/>
+    <rect x="760" y="222" width="40" height="28" fill="#f6f4ee" stroke="none" opacity="0.55"/>
+    <rect x="808" y="222" width="58" height="12" fill="#f6f4ee" stroke="none"/>
+    <rect x="808" y="242" width="40" height="8" fill="#f6f4ee" stroke="none" opacity="0.75"/>
+    <path d="M784 294 L798 266 L812 294 Z" fill="#f0a020" stroke="none"/>
+    <rect x="766" y="344" width="48" height="24" fill="#111111" stroke="none"/>
+    <rect x="724" y="368" width="132" height="10" rx="2" fill="#111111" stroke="none"/>
+
+    <rect x="660" y="392" width="470" height="20" rx="3" fill="#fbfbf8"/>
+    <line x1="708" y1="412" x2="708" y2="508"/>
+    <line x1="1080" y1="412" x2="1080" y2="508"/>
+  </g>
+
+  <g fill="#111111">
+    <ellipse cx="1004" cy="356" rx="86" ry="42"/>
+    <circle cx="940" cy="300" r="44"/>
+    <polygon points="906,270 922,214 948,266"/>
+    <polygon points="948,264 980,210 998,274"/>
+    <ellipse cx="978" cy="384" rx="20" ry="10"/>
+    <rect x="1008" y="372" width="34" height="14" rx="6"/>
+  </g>
+
+  <g stroke="#111111" stroke-width="3" fill="#fbfbf8">
+    <rect x="900" y="370" width="110" height="22" rx="3"/>
+    <path d="M914 378 h82 M914 386 h82" stroke-width="1.5"/>
+    <rect x="860" y="358" width="28" height="34" rx="4" fill="#e25b3a"/>
+    <path d="M888 368 h10 a9 9 0 0 1 0 18 h-10" fill="none"/>
+  </g>
+
+  <g fill="none" stroke="#d7e4f2" stroke-width="3">
+    <circle cx="924" cy="300" r="13"/>
+    <circle cx="956" cy="300" r="13"/>
+    <path d="M937 300 h6"/>
+    <path d="M908 288 h-16 M906 300 h-20 M908 312 h-14" stroke-width="1.6"/>
+  </g>
+  <circle cx="918" cy="294" r="3" fill="#ffffff" opacity="0.85"/>
+</svg>
