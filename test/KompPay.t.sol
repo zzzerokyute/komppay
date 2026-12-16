@@ -83,6 +83,43 @@ contract KompPayTest is Test {
         assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
     }
 
+    function test_subscribe_sinksTokensAlreadyHeld() public {
+        MockBurnToken burning = new MockBurnToken();
+        KompPay burningPay = new KompPay(address(burning));
+        bytes32 accountId = bytes32(uint256(14));
+        uint256 gift = 1 ether;
+
+        burning.mint(address(burningPay), gift);
+        burning.mint(payer, PRICE);
+        vm.prank(payer);
+        burning.approve(address(burningPay), PRICE);
+
+        uint256 supplyBefore = burning.totalSupply();
+        vm.prank(payer);
+        burningPay.subscribe(accountId, 1);
+
+        assertEq(burning.balanceOf(address(burningPay)), 0);
+        assertEq(burning.totalSupply(), supplyBefore - PRICE - gift);
+        assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
+    }
+
+    function test_subscribe_sendsHeldTokensToDead() public {
+        uint256 gift = 1 ether;
+        bytes32 accountId = bytes32(uint256(15));
+
+        token.mint(address(pay), gift);
+        token.mint(payer, PRICE);
+        vm.prank(payer);
+        token.approve(address(pay), PRICE);
+
+        vm.prank(payer);
+        pay.subscribe(accountId, 1);
+
+        assertEq(token.balanceOf(address(pay)), 0);
+        assertEq(token.balanceOf(DEAD), PRICE + gift);
+        assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
+    }
+
     function test_subscribe_revertsWhenTheTokenTakesAFee() public {
         MockFeeToken feeToken = new MockFeeToken(1);
         KompPay feePay = new KompPay(address(feeToken));
