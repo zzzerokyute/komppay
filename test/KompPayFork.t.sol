@@ -11,14 +11,38 @@ contract KompPayForkTest is Test {
     uint256 private constant PRICE = 100_000 ether;
     uint256 private constant MONTH = 30 days;
 
-    function test_fork_subscribeBurnsOneMonth() public {
-        string memory rpc = vm.envOr("ROBINHOOD_RPC_URL", string(""));
-        if (bytes(rpc).length == 0) {
-            vm.skip(true);
-            return;
-        }
+    function test_fork_transferHasNoFeeAndBurnReducesSupply() public {
+        if (!_fork()) return;
 
-        vm.createSelectFork(rpc);
+        IERC20 token = IERC20(KOMP);
+        address sender = makeAddr("sender");
+        address recipient = makeAddr("recipient");
+        uint256 amount = 1000 ether;
+        deal(KOMP, sender, amount);
+
+        vm.prank(sender);
+        assertTrue(token.transfer(recipient, amount));
+        assertEq(token.balanceOf(sender), 0);
+        assertEq(token.balanceOf(recipient), amount);
+
+        vm.prank(recipient);
+        assertTrue(token.approve(sender, amount));
+        uint256 supplyBefore = token.totalSupply();
+        vm.prank(sender);
+        assertTrue(token.transferFrom(recipient, sender, amount));
+        assertEq(token.balanceOf(sender), amount);
+        assertEq(token.balanceOf(recipient), 0);
+        assertEq(token.totalSupply(), supplyBefore);
+
+        vm.prank(sender);
+        (bool burned,) = KOMP.call(abi.encodeWithSignature("burn(uint256)", amount));
+        assertTrue(burned);
+        assertEq(token.balanceOf(sender), 0);
+        assertEq(token.totalSupply(), supplyBefore - amount);
+    }
+
+    function test_fork_subscribeBurnsOneMonth() public {
+        if (!_fork()) return;
 
         KompPay pay = new KompPay(KOMP, makeAddr("owner"));
         address payer = makeAddr("payer");
@@ -41,5 +65,15 @@ contract KompPayForkTest is Test {
         assertEq(token.balanceOf(DEAD), deadBefore);
         assertEq(token.balanceOf(payer), 0);
         assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
+    }
+
+    function _fork() internal returns (bool) {
+        string memory rpc = vm.envOr("ROBINHOOD_RPC_URL", string(""));
+        if (bytes(rpc).length == 0) {
+            vm.skip(true);
+            return false;
+        }
+        vm.createSelectFork(rpc);
+        return true;
     }
 }
