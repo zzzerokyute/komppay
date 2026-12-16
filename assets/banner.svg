@@ -13,15 +13,15 @@
   <text x="76" y="322" fill="#1c1c1c" font-family="Courier New, ui-monospace, monospace" font-size="28">paid months, burned in komp</text>
 
   <g font-family="Courier New, ui-monospace, monospace" font-size="16" fill="#111111">
-    <rect x="76" y="358" width="168" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
+    <rect x="76" y="358" width="196" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
     <circle cx="98" cy="376" r="5" fill="#e23b2f"/>
-    <text x="114" y="382">100,000 komp</text>
+    <text x="114" y="382">owner-set price</text>
 
-    <rect x="256" y="358" width="112" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
-    <text x="278" y="382">burned</text>
+    <rect x="284" y="358" width="112" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
+    <text x="306" y="382">burned</text>
 
-    <rect x="380" y="358" width="118" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
-    <text x="402" y="382">30 days</text>
+    <rect x="408" y="358" width="118" height="36" rx="18" fill="#f6f4ee" stroke="#111111" stroke-width="2"/>
+    <text x="430" y="382">30 days</text>
   </g>
 
   <g stroke="#111111" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
