@@ -9,7 +9,7 @@
 # komppay
 
 <p>
-  <b>Paid months, burned in KOMP.</b> One contract sells months for a fixed price and burns every token it receives.
+  <b>Paid months, burned in KOMP.</b> One contract sells months for a price the owner sets by hand, and burns every token it receives.
 </p>
 
 </div>
@@ -18,9 +18,11 @@
 
 ## What it is
 
-komppay is one contract. The bytecode stays as deployed. There is no admin key and no withdraw function.
+komppay is one contract. The bytecode stays as deployed. There is no withdraw function. The owner, set in the constructor, can change the monthly price and cannot change anything else.
 
-A payer calls `subscribe` with an account id and a month count. The price is 100,000 KOMP per month. The contract pulls that amount from the payer. When the token can burn, the contract burns the payment and any tokens already held. When the token cannot burn, the contract sends that same balance to the dead address. The account id's expiry then moves forward by 30 days for each month.
+A payer calls `subscribe` with an account id, a month count, and the most they will pay per month. The stored price starts at 100,000 KOMP. The call reverts when the stored price is above that cap. The contract pulls the stored price times the month count and burns it with `burn(uint256)`, along with any tokens already held. The account id's expiry then moves forward by 30 days for each month. Months already paid keep their expiry when the price changes.
+
+The owner proposes a new price, waits 48 hours, and then applies it. The new price has to be from half the current price through double the current price, and it cannot be 0. A second proposal replaces the pending one and starts the 48 hours again. The owner can cancel a pending proposal. Ownership moves in two steps, and the owner cannot renounce it.
 
 Anyone can pay for any account id, including the zero id. The id is an opaque 32-byte value. The contract stores no personal data.
 
@@ -28,41 +30,46 @@ Anyone can pay for any account id, including the zero id. The id is an opaque 32
 
 ```mermaid
 flowchart LR
-  Payer["Payer"] --> Pull["Pull the price"]
+  Payer["Payer"] --> Cap["Require price at or under the cap"]
+  Cap --> Pull["Pull the price"]
   Pull --> Fee["Require the full amount"]
-  Fee --> Sink["Burn, or send to the dead address"]
-  Sink --> Empty["Require a zero balance"]
+  Fee --> Burn["Burn with burn"]
+  Burn --> Empty["Require a zero balance"]
   Empty --> Expiry["Extend expiry"]
 ```
 
-The token is chosen when the contract is deployed. The constructor calls `burn(0)` on it. An empty return, or a 32-byte true, marks the token burnable. A revert, a false, or any other return leaves `burnable` false.
-
-`subscribe` writes the new expiry after those token calls. A reentrant `subscribe` reverts.
+The token and the first owner are chosen when the contract is deployed. `subscribe` writes the new expiry after the burn. A reentrant `subscribe` reverts.
 
 When the account is still current, new months are added to the old expiry. When the old expiry is already past, the new months start at the current time. A purchase at the exact expiry extends the old expiry.
 
 ## Contract spec
 
-`PRICE` is 100,000 KOMP, and the token uses 18 decimals. `MONTH` is 30 days. The dead address is `0x000000000000000000000000000000000000dEaD`.
+`price` starts at 100,000 KOMP, and the token uses 18 decimals. `MONTH` is 30 days. `PRICE_DELAY` is 48 hours.
 
 | Call | Effect |
 | --- | --- |
-| `subscribe(bytes32 accountId, uint8 months)` | Pulls `PRICE * months`, burns or sends the payment and any tokens already held, then sets the expiry |
+| `subscribe(bytes32 accountId, uint8 months, uint256 maxPricePerMonth)` | Pulls `price * months` when `price` is at most the cap, burns that payment and any tokens already held, then sets the expiry |
+| `proposePrice(uint256 newPrice)` | Owner stores a proposal that can be applied 48 hours later |
+| `applyPrice()` | Owner sets `price` to the proposal after the delay |
+| `cancelPrice()` | Owner drops a pending proposal |
 | `expiresAt(bytes32 accountId)` | Expiry timestamp, or 0 when the id has never been paid |
-| `token()` | Token set at deploy |
-| `burnable()` | True when the constructor's burn probe succeeded |
-| `PRICE()` | 100,000 KOMP |
-| `MONTH()` | 30 days |
+| `price()` | Current price per month |
+| `owner()` | Address that can propose, apply, and cancel a price |
 
 | Revert | When |
 | --- | --- |
 | `ZeroMonths` | `months` is 0 |
+| `PriceAboveMax` | `price` is above `maxPricePerMonth` |
 | `InvalidToken` | The token address has no code |
 | `FeeOnTransfer` | The contract received a different amount than it pulled |
-| `BurnFailed` | A burnable token's `burn` reverted or returned false |
-| `HoldsTokens` | The contract balance is not 0 after the burn or the send |
+| `BurnFailed` | `burn` reverted, returned false, or returned something other than empty or a bool |
+| `HoldsTokens` | The contract balance is not 0 after the burn |
+| `PriceOutOfBounds` | The proposal is 0, below half the current price, or above double it |
+| `PriceNotReady` | `applyPrice` is called before the 48 hours have passed |
+| `NoProposal` | `applyPrice` or `cancelPrice` is called with nothing pending |
+| `RenounceDisabled` | The owner calls `renounceOwnership` |
 
-The event is `Subscribed(accountId, payer, months, amount, newExpiry)`.
+`Subscribed(accountId, payer, months, amount, newExpiry)` fires on a payment. `PriceProposed(newPrice, effectiveAt)` fires on a proposal. `PriceChanged(oldPrice, newPrice)` fires when the proposal is applied.
 
 ## Local dev
 
@@ -101,11 +108,11 @@ Halmos 0.3.3 is installed with `uv` on Python 3.12. The install command and what
 
 ## Security
 
-A successful `subscribe` leaves the contract with a zero token balance. A short transfer reverts with `FeeOnTransfer`. `months` of 0 reverts with `ZeroMonths`.
+A successful `subscribe` leaves the contract with a zero token balance. A short transfer reverts with `FeeOnTransfer`. `months` of 0 reverts with `ZeroMonths`. A price above the payer's cap reverts with `PriceAboveMax`.
 
-Tokens sent straight to the contract are burned, or sent to the dead address, on the next successful `subscribe`, together with that payment. The event amount is still the price. `HoldsTokens` reverts when that sink leaves a balance.
+Tokens sent straight to the contract burn on the next successful `subscribe`, together with that payment. The event amount is still the price that was charged. `HoldsTokens` reverts when the burn leaves a balance.
 
-Report a vulnerability in this contract the way [SECURITY.md](SECURITY.md) describes. The token itself is out of scope.
+The owner can change only the price, and only inside the half-to-double band, after 48 hours. The owner cannot withdraw tokens and cannot upgrade the contract. That key is a trust assumption. [SECURITY.md](SECURITY.md) says how to report a vulnerability. The token itself is out of scope.
 
 ## License
 

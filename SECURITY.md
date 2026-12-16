@@ -36,6 +36,9 @@ There is no paid bug bounty. If you ask for credit, we will name you in the rele
 
 - the contract in this repository
 - the tests in this repository
+- the owner key, and a price it sets
+
+The owner can change only the monthly price. A change waits 48 hours and stays between half and double the current price. The owner cannot withdraw tokens and cannot upgrade the contract. A leaked or compromised owner key is in scope.
 
 ## Out of scope
 
