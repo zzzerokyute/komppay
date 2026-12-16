@@ -9,12 +9,6 @@ contract MockBurnFalse is MockToken {
     }
 }
 
-contract MockBurnAlwaysFalse is MockToken {
-    function burn(uint256) external pure returns (bool) {
-        return false;
-    }
-}
-
 contract MockBurnReverts is MockToken {
     function burn(uint256 amount) external pure {
         if (amount != 0) revert("burn");

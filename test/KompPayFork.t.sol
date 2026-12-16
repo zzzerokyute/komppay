@@ -35,7 +35,6 @@ contract KompPayForkTest is Test {
         vm.prank(payer);
         pay.subscribe(accountId, 1);
 
-        assertTrue(pay.burnable());
         assertEq(pay.PRICE(), PRICE);
         assertEq(token.totalSupply(), supplyBefore - PRICE);
         assertEq(token.balanceOf(address(pay)), 0);

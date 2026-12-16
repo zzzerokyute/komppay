@@ -11,7 +11,6 @@ interface IKompPay {
     event Subscribed(bytes32 indexed accountId, address indexed payer, uint8 months, uint256 amount, uint256 newExpiry);
 
     function token() external view returns (address);
-    function burnable() external view returns (bool);
     function PRICE() external view returns (uint256);
     function MONTH() external view returns (uint256);
     function expiresAt(bytes32 accountId) external view returns (uint256);

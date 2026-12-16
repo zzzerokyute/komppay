@@ -8,13 +8,7 @@ import {Test} from "forge-std/Test.sol";
 import {IKompPay} from "../src/IKompPay.sol";
 import {KompPay} from "../src/KompPay.sol";
 import {MockBurnToken} from "./mocks/MockBurnToken.sol";
-import {
-    MockBurnAlwaysFalse,
-    MockBurnFalse,
-    MockBurnKeepsBalance,
-    MockBurnReverts,
-    MockBurnShortReturn
-} from "./mocks/MockBurnVariants.sol";
+import {MockBurnFalse, MockBurnKeepsBalance, MockBurnReverts, MockBurnShortReturn} from "./mocks/MockBurnVariants.sol";
 import {MockFeeToken} from "./mocks/MockFeeToken.sol";
 import {MockToken} from "./mocks/MockToken.sol";
 
@@ -23,14 +17,13 @@ contract KompPayTest is Test {
 
     uint256 internal constant PRICE = 100_000 ether;
     uint256 internal constant MONTH = 30 days;
-    address internal constant DEAD = 0x000000000000000000000000000000000000dEaD;
 
     KompPay internal pay;
-    MockToken internal token;
+    MockBurnToken internal token;
     address internal payer;
 
     function setUp() public {
-        token = new MockToken();
+        token = new MockBurnToken();
         pay = new KompPay(address(token));
         payer = makeAddr("payer");
     }
@@ -56,67 +49,35 @@ contract KompPayTest is Test {
         assertEq(pay.expiresAt(accountId), expiry);
         assertEq(token.balanceOf(address(pay)), 0);
         assertEq(token.balanceOf(payer), 0);
-        assertEq(token.balanceOf(DEAD), PRICE);
-        assertEq(token.totalSupply(), supplyBefore);
-        assertFalse(pay.burnable());
+        assertEq(token.totalSupply(), supplyBefore - PRICE);
     }
 
     function test_subscribe_burnsThePayment() public {
-        MockBurnToken burning = new MockBurnToken();
-        KompPay burningPay = new KompPay(address(burning));
         bytes32 accountId = bytes32(uint256(1));
-
-        burning.mint(payer, PRICE);
-        vm.prank(payer);
-        burning.approve(address(burningPay), PRICE);
-
-        uint256 supplyBefore = burning.totalSupply();
-        uint256 deadBefore = burning.balanceOf(DEAD);
-
-        vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
-
-        assertTrue(burningPay.burnable());
-        assertEq(burning.totalSupply(), supplyBefore - PRICE);
-        assertEq(burning.balanceOf(address(burningPay)), 0);
-        assertEq(burning.balanceOf(DEAD), deadBefore);
-        assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
-    }
-
-    function test_subscribe_sinksTokensAlreadyHeld() public {
-        MockBurnToken burning = new MockBurnToken();
-        KompPay burningPay = new KompPay(address(burning));
-        bytes32 accountId = bytes32(uint256(14));
-        uint256 gift = 1 ether;
-
-        burning.mint(address(burningPay), gift);
-        burning.mint(payer, PRICE);
-        vm.prank(payer);
-        burning.approve(address(burningPay), PRICE);
-
-        uint256 supplyBefore = burning.totalSupply();
-        vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
-
-        assertEq(burning.balanceOf(address(burningPay)), 0);
-        assertEq(burning.totalSupply(), supplyBefore - PRICE - gift);
-        assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
-    }
-
-    function test_subscribe_sendsHeldTokensToDead() public {
-        uint256 gift = 1 ether;
-        bytes32 accountId = bytes32(uint256(15));
-
-        token.mint(address(pay), gift);
-        token.mint(payer, PRICE);
-        vm.prank(payer);
-        token.approve(address(pay), PRICE);
+        _fund(pay, token, PRICE);
+        uint256 supplyBefore = token.totalSupply();
 
         vm.prank(payer);
         pay.subscribe(accountId, 1);
 
+        assertEq(token.totalSupply(), supplyBefore - PRICE);
         assertEq(token.balanceOf(address(pay)), 0);
-        assertEq(token.balanceOf(DEAD), PRICE + gift);
+        assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
+    }
+
+    function test_subscribe_sinksTokensAlreadyHeld() public {
+        bytes32 accountId = bytes32(uint256(14));
+        uint256 gift = 1 ether;
+
+        token.mint(address(pay), gift);
+        _fund(pay, token, PRICE);
+
+        uint256 supplyBefore = token.totalSupply();
+        vm.prank(payer);
+        pay.subscribe(accountId, 1);
+
+        assertEq(token.balanceOf(address(pay)), 0);
+        assertEq(token.totalSupply(), supplyBefore - PRICE - gift);
         assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
     }
 
@@ -182,7 +143,7 @@ contract KompPayTest is Test {
         pay.subscribe(accountId, 1);
 
         assertEq(pay.expiresAt(accountId), 0);
-        assertEq(token.balanceOf(DEAD), 0);
+        assertEq(token.balanceOf(address(pay)), 0);
     }
 
     function test_subscribe_scalesPriceAndDuration() public {
@@ -191,6 +152,7 @@ contract KompPayTest is Test {
         uint256 amount = PRICE * months;
         uint256 expiry = block.timestamp + MONTH * months;
         _fund(pay, token, amount);
+        uint256 supplyBefore = token.totalSupply();
 
         vm.expectEmit(true, true, false, true, address(pay));
         emit IKompPay.Subscribed(accountId, payer, months, amount, expiry);
@@ -199,9 +161,8 @@ contract KompPayTest is Test {
         pay.subscribe(accountId, months);
 
         assertEq(pay.expiresAt(accountId), expiry);
-        assertEq(token.balanceOf(DEAD), amount);
         assertEq(token.balanceOf(address(pay)), 0);
-        assertEq(token.totalSupply(), amount);
+        assertEq(token.totalSupply(), supplyBefore - amount);
     }
 
     function test_subscribe_renewsFromTheOldExpiryUntilItPasses() public {
@@ -249,8 +210,8 @@ contract KompPayTest is Test {
         pay.subscribe(accountId, 255);
 
         assertEq(pay.expiresAt(accountId), block.timestamp + MONTH * 255);
-        assertEq(token.balanceOf(DEAD), amount);
         assertEq(token.balanceOf(address(pay)), 0);
+        assertEq(token.totalSupply(), 0);
     }
 
     function test_subscribe_acceptsTheZeroAccountId() public {
@@ -263,7 +224,8 @@ contract KompPayTest is Test {
         pay.subscribe(bytes32(0), 1);
 
         assertEq(pay.expiresAt(bytes32(0)), block.timestamp + MONTH);
-        assertEq(token.balanceOf(DEAD), PRICE);
+        assertEq(token.balanceOf(address(pay)), 0);
+        assertEq(token.totalSupply(), 0);
     }
 
     function test_subscribe_revertsWhenExpiryWouldOverflow() public {
@@ -279,7 +241,6 @@ contract KompPayTest is Test {
         assertEq(pay.expiresAt(accountId), parked);
         assertEq(token.balanceOf(payer), PRICE);
         assertEq(token.balanceOf(address(pay)), 0);
-        assertEq(token.balanceOf(DEAD), 0);
     }
 
     function test_subscribe_revertsWhenBurnReturnsFalse() public {
@@ -288,29 +249,12 @@ contract KompPayTest is Test {
         bytes32 accountId = bytes32(uint256(9));
         _fund(burningPay, burning, PRICE);
 
-        assertTrue(burningPay.burnable());
         vm.expectRevert(IKompPay.BurnFailed.selector);
         vm.prank(payer);
         burningPay.subscribe(accountId, 1);
 
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
-        assertEq(burning.balanceOf(address(burningPay)), 0);
-        assertEq(burning.totalSupply(), PRICE);
-    }
-
-    function test_subscribe_sendsToDeadWhenBurnReturnsFalse() public {
-        MockBurnAlwaysFalse burning = new MockBurnAlwaysFalse();
-        KompPay burningPay = new KompPay(address(burning));
-        bytes32 accountId = bytes32(uint256(10));
-        _fund(burningPay, burning, PRICE);
-
-        vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
-
-        assertFalse(burningPay.burnable());
-        assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
-        assertEq(burning.balanceOf(DEAD), PRICE);
         assertEq(burning.balanceOf(address(burningPay)), 0);
         assertEq(burning.totalSupply(), PRICE);
     }
@@ -321,14 +265,13 @@ contract KompPayTest is Test {
         bytes32 accountId = bytes32(uint256(11));
         _fund(burningPay, burning, PRICE);
 
-        assertTrue(burningPay.burnable());
         vm.expectRevert(IKompPay.BurnFailed.selector);
         vm.prank(payer);
         burningPay.subscribe(accountId, 1);
 
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
-        assertEq(burning.balanceOf(DEAD), 0);
+        assertEq(burning.balanceOf(address(burningPay)), 0);
     }
 
     function test_subscribe_revertsWhenBurnLeavesABalance() public {
@@ -337,7 +280,6 @@ contract KompPayTest is Test {
         bytes32 accountId = bytes32(uint256(12));
         _fund(burningPay, burning, PRICE);
 
-        assertTrue(burningPay.burnable());
         vm.expectRevert(abi.encodeWithSelector(IKompPay.HoldsTokens.selector, PRICE));
         vm.prank(payer);
         burningPay.subscribe(accountId, 1);
@@ -348,36 +290,30 @@ contract KompPayTest is Test {
         assertEq(burning.totalSupply(), PRICE);
     }
 
-    function test_subscribe_sendsToDeadWhenBurnReturnsGarbage() public {
+    function test_subscribe_revertsWhenBurnReturnsGarbage() public {
         MockBurnShortReturn burning = new MockBurnShortReturn();
         KompPay burningPay = new KompPay(address(burning));
         bytes32 accountId = bytes32(uint256(13));
         _fund(burningPay, burning, PRICE);
 
+        vm.expectRevert(IKompPay.BurnFailed.selector);
         vm.prank(payer);
         burningPay.subscribe(accountId, 1);
 
-        assertFalse(burningPay.burnable());
-        assertEq(burningPay.expiresAt(accountId), block.timestamp + MONTH);
-        assertEq(burning.balanceOf(DEAD), PRICE);
+        assertEq(burningPay.expiresAt(accountId), 0);
+        assertEq(burning.balanceOf(payer), PRICE);
         assertEq(burning.balanceOf(address(burningPay)), 0);
     }
 
     function testFuzz_expiryAndPrice(uint8 firstMonths, uint8 secondMonths, bytes32 accountId, uint32 gap) public {
         uint256 first = bound(uint256(firstMonths), 1, 255);
         uint256 second = bound(uint256(secondMonths), 1, 255);
-
-        _fuzzPayments(token, pay, false, first, second, accountId, gap);
-
-        MockBurnToken burning = new MockBurnToken();
-        KompPay burningPay = new KompPay(address(burning));
-        _fuzzPayments(burning, burningPay, true, first, second, accountId, gap);
+        _fuzzPayments(token, pay, first, second, accountId, gap);
     }
 
     function _fuzzPayments(
         MockToken coin,
         KompPay target,
-        bool burns,
         uint256 firstMonths,
         uint256 secondMonths,
         bytes32 accountId,
@@ -388,7 +324,6 @@ contract KompPayTest is Test {
         _fund(target, coin, firstCost + secondCost);
 
         uint256 supplyBefore = coin.totalSupply();
-        uint256 deadBefore = coin.balanceOf(DEAD);
 
         vm.prank(payer);
         target.subscribe(accountId, uint8(firstMonths));
@@ -405,14 +340,7 @@ contract KompPayTest is Test {
         assertEq(target.expiresAt(accountId), secondExpiry);
         assertEq(coin.balanceOf(address(target)), 0);
         assertEq(coin.balanceOf(payer), 0);
-
-        if (burns) {
-            assertEq(supplyBefore - coin.totalSupply(), firstCost + secondCost);
-            assertEq(coin.balanceOf(DEAD), deadBefore);
-        } else {
-            assertEq(coin.balanceOf(DEAD) - deadBefore, firstCost + secondCost);
-            assertEq(coin.totalSupply(), supplyBefore);
-        }
+        assertEq(supplyBefore - coin.totalSupply(), firstCost + secondCost);
     }
 
     function _fund(KompPay target, MockToken coin, uint256 amount) internal {

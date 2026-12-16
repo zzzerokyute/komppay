@@ -12,17 +12,13 @@ contract KompPay is IKompPay, ReentrancyGuard {
     uint256 public constant PRICE = 100_000 ether;
     uint256 public constant MONTH = 30 days;
 
-    address private constant DEAD = 0x000000000000000000000000000000000000dEaD;
-
     address public immutable token;
-    bool public immutable burnable;
 
     mapping(bytes32 accountId => uint256 expiry) public expiresAt;
 
     constructor(address token_) {
         if (token_.code.length == 0) revert InvalidToken();
         token = token_;
-        burnable = _tryBurn(0);
     }
 
     function subscribe(bytes32 accountId, uint8 months) external nonReentrant {
@@ -34,15 +30,7 @@ contract KompPay is IKompPay, ReentrancyGuard {
         uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
         if (received != amount) revert FeeOnTransfer(amount, received);
 
-        uint256 held = IERC20(token).balanceOf(address(this));
-        if (burnable) {
-            if (!_tryBurn(held)) revert BurnFailed();
-        } else {
-            IERC20(token).safeTransfer(DEAD, held);
-        }
-
-        uint256 leftover = IERC20(token).balanceOf(address(this));
-        if (leftover != 0) revert HoldsTokens(leftover);
+        _burnHeld();
 
         uint256 start = expiresAt[accountId];
         if (block.timestamp > start) {
@@ -52,6 +40,13 @@ contract KompPay is IKompPay, ReentrancyGuard {
         expiresAt[accountId] = newExpiry;
 
         emit Subscribed(accountId, msg.sender, months, amount, newExpiry);
+    }
+
+    function _burnHeld() private {
+        uint256 held = IERC20(token).balanceOf(address(this));
+        if (!_tryBurn(held)) revert BurnFailed();
+        uint256 leftover = IERC20(token).balanceOf(address(this));
+        if (leftover != 0) revert HoldsTokens(leftover);
     }
 
     function _tryBurn(uint256 amount) private returns (bool) {

@@ -6,7 +6,6 @@ import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {KompPay} from "../src/KompPay.sol";
 import {MockBurnToken} from "./mocks/MockBurnToken.sol";
-import {MockToken} from "./mocks/MockToken.sol";
 
 contract KompPayHandler is StdUtils {
     uint256 private constant PRICE = 100_000 ether;
@@ -14,16 +13,17 @@ contract KompPayHandler is StdUtils {
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     KompPay public immutable pay;
-    MockToken public immutable token;
+    MockBurnToken public immutable token;
 
     uint256 public paid;
+    uint256 public burned;
     bool public expiryDecreased;
 
     bytes32[] internal _seen;
     mapping(bytes32 => bool) public known;
     mapping(bytes32 => uint256) public floor;
 
-    constructor(KompPay pay_, MockToken token_) {
+    constructor(KompPay pay_, MockBurnToken token_) {
         pay = pay_;
         token = token_;
     }
@@ -36,6 +36,7 @@ contract KompPayHandler is StdUtils {
         token.approve(address(pay), amount);
 
         uint256 beforeExpiry = pay.expiresAt(accountId);
+        uint256 supplyBefore = token.totalSupply();
         VM.prank(PAYER);
         pay.subscribe(accountId, months);
         uint256 afterExpiry = pay.expiresAt(accountId);
@@ -48,6 +49,7 @@ contract KompPayHandler is StdUtils {
         }
         floor[accountId] = afterExpiry;
         paid += amount;
+        burned += supplyBefore - token.totalSupply();
     }
 
     function warp(uint32 delta) external {
@@ -63,13 +65,13 @@ contract KompPayHandler is StdUtils {
     }
 }
 
-abstract contract KompPayInvariantTest is Test {
+contract KompPayInvariantTest is Test {
     KompPayHandler internal handler;
     KompPay internal pay;
-    MockToken internal token;
+    MockBurnToken internal token;
 
-    function _init(MockToken token_) internal {
-        token = token_;
+    function setUp() public {
+        token = new MockBurnToken();
         pay = new KompPay(address(token));
         handler = new KompPayHandler(pay, token);
 
@@ -92,34 +94,8 @@ abstract contract KompPayInvariantTest is Test {
             assertGe(pay.expiresAt(accountId), handler.floor(accountId));
         }
     }
-}
-
-contract KompPayBurnInvariantTest is KompPayInvariantTest {
-    address private constant DEAD = 0x000000000000000000000000000000000000dEaD;
-
-    function setUp() public {
-        _init(new MockBurnToken());
-        assertTrue(pay.burnable());
-    }
 
     function invariant_paidMatchesSupplyDrop() public view {
-        uint256 paid = handler.paid();
-        uint256 burned = paid - token.totalSupply();
-        assertEq(burned, paid);
-        assertEq(token.balanceOf(DEAD), 0);
-    }
-}
-
-contract KompPayDeadInvariantTest is KompPayInvariantTest {
-    address private constant DEAD = 0x000000000000000000000000000000000000dEaD;
-
-    function setUp() public {
-        _init(new MockToken());
-        assertFalse(pay.burnable());
-    }
-
-    function invariant_paidMatchesDeadBalance() public view {
-        assertEq(token.balanceOf(DEAD), handler.paid());
-        assertEq(token.totalSupply(), handler.paid());
+        assertEq(handler.burned(), handler.paid());
     }
 }
