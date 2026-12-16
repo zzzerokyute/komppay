@@ -72,7 +72,7 @@ contract KompPayInvariantTest is Test {
 
     function setUp() public {
         token = new MockBurnToken();
-        pay = new KompPay(address(token));
+        pay = new KompPay(address(token), address(this));
         handler = new KompPayHandler(pay, token);
 
         bytes4[] memory selectors = new bytes4[](2);

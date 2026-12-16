@@ -20,7 +20,7 @@ contract KompPayForkTest is Test {
 
         vm.createSelectFork(rpc);
 
-        KompPay pay = new KompPay(KOMP);
+        KompPay pay = new KompPay(KOMP, makeAddr("owner"));
         address payer = makeAddr("payer");
         deal(KOMP, payer, PRICE);
 

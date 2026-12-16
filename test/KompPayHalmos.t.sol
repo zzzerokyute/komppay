@@ -39,7 +39,7 @@ contract KompPayHalmosTest {
 
     function setUp() public {
         coin = new TinyToken();
-        pay = new KompPay(address(coin));
+        pay = new KompPay(address(coin), address(this));
 
         uint256 bank = PRICE * 255 * 2;
         coin.mint(address(this), bank);

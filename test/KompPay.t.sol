@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 pragma solidity 0.8.28;
 
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {stdError} from "forge-std/StdError.sol";
 import {StdStorage, stdStorage} from "forge-std/StdStorage.sol";
@@ -20,11 +21,13 @@ contract KompPayTest is Test {
 
     KompPay internal pay;
     MockBurnToken internal token;
+    address internal owner;
     address internal payer;
 
     function setUp() public {
+        owner = makeAddr("owner");
         token = new MockBurnToken();
-        pay = new KompPay(address(token));
+        pay = new KompPay(address(token), owner);
         payer = makeAddr("payer");
     }
 
@@ -99,7 +102,7 @@ contract KompPayTest is Test {
 
     function test_subscribe_revertsWhenTheTokenTakesAFee() public {
         MockFeeToken feeToken = new MockFeeToken(1);
-        KompPay feePay = new KompPay(address(feeToken));
+        KompPay feePay = new KompPay(address(feeToken), owner);
         bytes32 accountId = bytes32(uint256(1));
 
         feeToken.mint(payer, PRICE);
@@ -117,10 +120,13 @@ contract KompPayTest is Test {
 
     function test_constructor_rejectsAddressWithoutCode() public {
         vm.expectRevert(IKompPay.InvalidToken.selector);
-        new KompPay(address(0));
+        new KompPay(address(0), owner);
 
         vm.expectRevert(IKompPay.InvalidToken.selector);
-        new KompPay(makeAddr("eoa"));
+        new KompPay(makeAddr("eoa"), owner);
+
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
+        new KompPay(address(token), address(0));
     }
 
     function test_subscribe_revertsOnZeroMonths() public {
@@ -261,7 +267,7 @@ contract KompPayTest is Test {
 
     function test_subscribe_revertsWhenBurnReturnsFalse() public {
         MockBurnFalse burning = new MockBurnFalse();
-        KompPay burningPay = new KompPay(address(burning));
+        KompPay burningPay = new KompPay(address(burning), owner);
         bytes32 accountId = bytes32(uint256(9));
         _fund(burningPay, burning, PRICE);
 
@@ -277,7 +283,7 @@ contract KompPayTest is Test {
 
     function test_subscribe_revertsWhenBurnReverts() public {
         MockBurnReverts burning = new MockBurnReverts();
-        KompPay burningPay = new KompPay(address(burning));
+        KompPay burningPay = new KompPay(address(burning), owner);
         bytes32 accountId = bytes32(uint256(11));
         _fund(burningPay, burning, PRICE);
 
@@ -292,7 +298,7 @@ contract KompPayTest is Test {
 
     function test_subscribe_revertsWhenBurnLeavesABalance() public {
         MockBurnKeepsBalance burning = new MockBurnKeepsBalance();
-        KompPay burningPay = new KompPay(address(burning));
+        KompPay burningPay = new KompPay(address(burning), owner);
         bytes32 accountId = bytes32(uint256(12));
         _fund(burningPay, burning, PRICE);
 
@@ -308,7 +314,7 @@ contract KompPayTest is Test {
 
     function test_subscribe_revertsWhenBurnReturnsGarbage() public {
         MockBurnShortReturn burning = new MockBurnShortReturn();
-        KompPay burningPay = new KompPay(address(burning));
+        KompPay burningPay = new KompPay(address(burning), owner);
         bytes32 accountId = bytes32(uint256(13));
         _fund(burningPay, burning, PRICE);
 
@@ -319,6 +325,149 @@ contract KompPayTest is Test {
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
         assertEq(burning.balanceOf(address(burningPay)), 0);
+    }
+
+    function test_ownership_transfersInTwoSteps() public {
+        address next = makeAddr("next");
+
+        vm.prank(owner);
+        pay.transferOwnership(next);
+        assertEq(pay.owner(), owner);
+        assertEq(pay.pendingOwner(), next);
+
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.acceptOwnership();
+
+        vm.prank(next);
+        pay.acceptOwnership();
+        assertEq(pay.owner(), next);
+        assertEq(pay.pendingOwner(), address(0));
+    }
+
+    function test_renounce_isDisabled() public {
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.RenounceDisabled.selector);
+        pay.renounceOwnership();
+        assertEq(pay.owner(), owner);
+    }
+
+    function test_priceChange_isOwnerOnly() public {
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.proposePrice(PRICE / 2);
+
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.applyPrice();
+
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.cancelPrice();
+    }
+
+    function test_proposePrice_revertsOutsideTheBand() public {
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.PriceOutOfBounds.selector, PRICE, 0));
+        pay.proposePrice(0);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.PriceOutOfBounds.selector, PRICE, PRICE / 2 - 1));
+        pay.proposePrice(PRICE / 2 - 1);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.PriceOutOfBounds.selector, PRICE, PRICE * 2 + 1));
+        pay.proposePrice(PRICE * 2 + 1);
+        vm.stopPrank();
+        assertEq(pay.priceEffectiveAt(), 0);
+    }
+
+    function test_applyPrice_waitsFortyEightHours() public {
+        uint256 next = PRICE / 2;
+        uint256 effectiveAt = block.timestamp + pay.PRICE_DELAY();
+
+        vm.expectEmit(false, false, false, true, address(pay));
+        emit IKompPay.PriceProposed(next, effectiveAt);
+        vm.prank(owner);
+        pay.proposePrice(next);
+        assertEq(pay.proposedPrice(), next);
+        assertEq(pay.price(), PRICE);
+
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.PriceNotReady.selector, effectiveAt));
+        pay.applyPrice();
+
+        vm.warp(effectiveAt);
+        vm.expectEmit(false, false, false, true, address(pay));
+        emit IKompPay.PriceChanged(PRICE, next);
+        vm.prank(owner);
+        pay.applyPrice();
+
+        assertEq(pay.price(), next);
+        assertEq(pay.proposedPrice(), 0);
+        assertEq(pay.priceEffectiveAt(), 0);
+    }
+
+    function test_cancelPrice_dropsTheProposal() public {
+        vm.prank(owner);
+        pay.proposePrice(PRICE * 2);
+
+        vm.prank(owner);
+        pay.cancelPrice();
+        assertEq(pay.proposedPrice(), 0);
+        assertEq(pay.priceEffectiveAt(), 0);
+        assertEq(pay.price(), PRICE);
+
+        vm.warp(block.timestamp + pay.PRICE_DELAY());
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.NoProposal.selector);
+        pay.applyPrice();
+    }
+
+    function test_proposePrice_restartsTheDelay() public {
+        vm.prank(owner);
+        pay.proposePrice(PRICE / 2);
+        uint256 first = pay.priceEffectiveAt();
+
+        vm.warp(block.timestamp + 1 hours);
+        uint256 restarted = block.timestamp + pay.PRICE_DELAY();
+        vm.prank(owner);
+        pay.proposePrice(PRICE * 2);
+
+        assertEq(pay.proposedPrice(), PRICE * 2);
+        assertEq(pay.priceEffectiveAt(), restarted);
+        assertGt(pay.priceEffectiveAt(), first);
+        assertEq(pay.price(), PRICE);
+    }
+
+    function test_priceChange_doesNotRepricePaidMonths() public {
+        bytes32 accountId = bytes32(uint256(20));
+        _fund(pay, token, PRICE + PRICE * 2);
+
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE);
+        uint256 expiry = pay.expiresAt(accountId);
+        uint256 supplyAfterFirst = token.totalSupply();
+
+        vm.prank(owner);
+        pay.proposePrice(PRICE * 2);
+        vm.warp(block.timestamp + pay.PRICE_DELAY());
+        vm.prank(owner);
+        pay.applyPrice();
+
+        assertEq(pay.expiresAt(accountId), expiry);
+        assertEq(pay.price(), PRICE * 2);
+
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE * 2);
+        assertEq(pay.expiresAt(accountId), expiry + MONTH);
+        assertEq(token.totalSupply(), supplyAfterFirst - PRICE * 2);
+    }
+
+    function test_applyPrice_revertsWithoutAProposal() public {
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.NoProposal.selector);
+        pay.applyPrice();
+
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.NoProposal.selector);
+        pay.cancelPrice();
     }
 
     function testFuzz_expiryAndPrice(uint8 firstMonths, uint8 secondMonths, bytes32 accountId, uint32 gap) public {
