@@ -470,6 +470,40 @@ contract KompPayTest is Test {
         pay.cancelPrice();
     }
 
+    function testFuzz_priceChange(uint256 nextPrice, uint8 months, bytes32 accountId) public {
+        uint256 count = bound(uint256(months), 1, 255);
+        nextPrice = bound(nextPrice, PRICE / 2, PRICE * 2);
+        _fund(pay, token, PRICE * count + nextPrice * count);
+
+        vm.prank(payer);
+        pay.subscribe(accountId, uint8(count), type(uint256).max);
+        uint256 expiry = pay.expiresAt(accountId);
+
+        vm.prank(owner);
+        pay.proposePrice(nextPrice);
+        vm.warp(block.timestamp + pay.PRICE_DELAY());
+        vm.prank(owner);
+        pay.applyPrice();
+
+        assertEq(pay.price(), nextPrice);
+        assertEq(pay.expiresAt(accountId), expiry);
+
+        uint256 supplyBefore = token.totalSupply();
+        vm.prank(payer);
+        pay.subscribe(accountId, uint8(count), nextPrice);
+        assertEq(pay.expiresAt(accountId), expiry + MONTH * count);
+        assertEq(supplyBefore - token.totalSupply(), nextPrice * count);
+    }
+
+    function testFuzz_rejectsPriceOutsideTheBand(uint256 raw, bool above) public {
+        uint256 nextPrice = above ? bound(raw, PRICE * 2 + 1, type(uint256).max) : bound(raw, 0, PRICE / 2 - 1);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.PriceOutOfBounds.selector, PRICE, nextPrice));
+        pay.proposePrice(nextPrice);
+        assertEq(pay.price(), PRICE);
+        assertEq(pay.priceEffectiveAt(), 0);
+    }
+
     function testFuzz_expiryAndPrice(uint8 firstMonths, uint8 secondMonths, bytes32 accountId, uint32 gap) public {
         uint256 first = bound(uint256(firstMonths), 1, 255);
         uint256 second = bound(uint256(secondMonths), 1, 255);
