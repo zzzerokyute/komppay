@@ -18,3 +18,15 @@ docs/
 .env
 .env.*
 !.env.example
+
+# Keys and local metadata
+.DS_Store
+*.pem
+*.key
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+**/credentials.json
+**/*service-account*.json
+**/*serviceAccount*.json
