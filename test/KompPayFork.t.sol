@@ -33,9 +33,9 @@ contract KompPayForkTest is Test {
         bytes32 accountId = bytes32(uint256(1));
 
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, PRICE);
 
-        assertEq(pay.PRICE(), PRICE);
+        assertEq(pay.price(), PRICE);
         assertEq(token.totalSupply(), supplyBefore - PRICE);
         assertEq(token.balanceOf(address(pay)), 0);
         assertEq(token.balanceOf(DEAD), deadBefore);

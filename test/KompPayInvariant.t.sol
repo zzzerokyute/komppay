@@ -38,7 +38,7 @@ contract KompPayHandler is StdUtils {
         uint256 beforeExpiry = pay.expiresAt(accountId);
         uint256 supplyBefore = token.totalSupply();
         VM.prank(PAYER);
-        pay.subscribe(accountId, months);
+        pay.subscribe(accountId, months, type(uint256).max);
         uint256 afterExpiry = pay.expiresAt(accountId);
 
         if (afterExpiry < beforeExpiry) expiryDecreased = true;

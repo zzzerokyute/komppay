@@ -42,14 +42,30 @@ contract KompPayTest is Test {
         emit IKompPay.Subscribed(accountId, payer, 1, PRICE, expiry);
 
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
-        assertEq(pay.PRICE(), PRICE);
+        assertEq(pay.price(), PRICE);
         assertEq(pay.MONTH(), MONTH);
         assertEq(pay.expiresAt(accountId), expiry);
         assertEq(token.balanceOf(address(pay)), 0);
         assertEq(token.balanceOf(payer), 0);
         assertEq(token.totalSupply(), supplyBefore - PRICE);
+    }
+
+    function test_subscribe_revertsWhenPriceExceedsTheCap() public {
+        bytes32 accountId = bytes32(uint256(2));
+        _fund(pay, token, PRICE);
+
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.PriceAboveMax.selector, PRICE, PRICE - 1));
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE - 1);
+
+        assertEq(pay.expiresAt(accountId), 0);
+        assertEq(token.balanceOf(payer), PRICE);
+
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE);
+        assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
     }
 
     function test_subscribe_burnsThePayment() public {
@@ -58,7 +74,7 @@ contract KompPayTest is Test {
         uint256 supplyBefore = token.totalSupply();
 
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(token.totalSupply(), supplyBefore - PRICE);
         assertEq(token.balanceOf(address(pay)), 0);
@@ -74,7 +90,7 @@ contract KompPayTest is Test {
 
         uint256 supplyBefore = token.totalSupply();
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(token.balanceOf(address(pay)), 0);
         assertEq(token.totalSupply(), supplyBefore - PRICE - gift);
@@ -92,7 +108,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(IKompPay.FeeOnTransfer.selector, PRICE, PRICE - 1));
         vm.prank(payer);
-        feePay.subscribe(accountId, 1);
+        feePay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(feePay.expiresAt(accountId), 0);
         assertEq(feeToken.balanceOf(address(feePay)), 0);
@@ -112,7 +128,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(IKompPay.ZeroMonths.selector);
         vm.prank(payer);
-        pay.subscribe(accountId, 0);
+        pay.subscribe(accountId, 0, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), 0);
         assertEq(token.balanceOf(address(pay)), 0);
@@ -126,7 +142,7 @@ contract KompPayTest is Test {
             abi.encodeWithSelector(IERC20Errors.ERC20InsufficientAllowance.selector, address(pay), 0, PRICE)
         );
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), 0);
         assertEq(token.balanceOf(payer), PRICE);
@@ -140,7 +156,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, payer, 0, PRICE));
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), 0);
         assertEq(token.balanceOf(address(pay)), 0);
@@ -158,7 +174,7 @@ contract KompPayTest is Test {
         emit IKompPay.Subscribed(accountId, payer, months, amount, expiry);
 
         vm.prank(payer);
-        pay.subscribe(accountId, months);
+        pay.subscribe(accountId, months, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), expiry);
         assertEq(token.balanceOf(address(pay)), 0);
@@ -170,17 +186,17 @@ contract KompPayTest is Test {
         _fund(pay, token, PRICE * 3);
 
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
         uint256 expiry = block.timestamp + MONTH;
 
         vm.warp(expiry - 1);
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
         assertEq(pay.expiresAt(accountId), expiry + MONTH);
 
         vm.warp(expiry + MONTH);
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
         assertEq(pay.expiresAt(accountId), expiry + MONTH * 2);
     }
 
@@ -189,13 +205,13 @@ contract KompPayTest is Test {
         _fund(pay, token, PRICE * 2);
 
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
         uint256 expiry = pay.expiresAt(accountId);
 
         vm.warp(expiry + 1);
         uint256 restarted = block.timestamp + MONTH;
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), restarted);
         assertGt(restarted, expiry + MONTH);
@@ -207,7 +223,7 @@ contract KompPayTest is Test {
         _fund(pay, token, amount);
 
         vm.prank(payer);
-        pay.subscribe(accountId, 255);
+        pay.subscribe(accountId, 255, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), block.timestamp + MONTH * 255);
         assertEq(token.balanceOf(address(pay)), 0);
@@ -221,7 +237,7 @@ contract KompPayTest is Test {
         token.approve(address(pay), PRICE);
 
         vm.prank(other);
-        pay.subscribe(bytes32(0), 1);
+        pay.subscribe(bytes32(0), 1, type(uint256).max);
 
         assertEq(pay.expiresAt(bytes32(0)), block.timestamp + MONTH);
         assertEq(token.balanceOf(address(pay)), 0);
@@ -236,7 +252,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(stdError.arithmeticError);
         vm.prank(payer);
-        pay.subscribe(accountId, 1);
+        pay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(pay.expiresAt(accountId), parked);
         assertEq(token.balanceOf(payer), PRICE);
@@ -251,7 +267,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(IKompPay.BurnFailed.selector);
         vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
+        burningPay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
@@ -267,7 +283,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(IKompPay.BurnFailed.selector);
         vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
+        burningPay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
@@ -282,7 +298,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(IKompPay.HoldsTokens.selector, PRICE));
         vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
+        burningPay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
@@ -298,7 +314,7 @@ contract KompPayTest is Test {
 
         vm.expectRevert(IKompPay.BurnFailed.selector);
         vm.prank(payer);
-        burningPay.subscribe(accountId, 1);
+        burningPay.subscribe(accountId, 1, type(uint256).max);
 
         assertEq(burningPay.expiresAt(accountId), 0);
         assertEq(burning.balanceOf(payer), PRICE);
@@ -326,14 +342,14 @@ contract KompPayTest is Test {
         uint256 supplyBefore = coin.totalSupply();
 
         vm.prank(payer);
-        target.subscribe(accountId, uint8(firstMonths));
+        target.subscribe(accountId, uint8(firstMonths), type(uint256).max);
         uint256 firstExpiry = block.timestamp + MONTH * firstMonths;
         assertEq(target.expiresAt(accountId), firstExpiry);
         assertEq(coin.balanceOf(address(target)), 0);
 
         vm.warp(block.timestamp + gap);
         vm.prank(payer);
-        target.subscribe(accountId, uint8(secondMonths));
+        target.subscribe(accountId, uint8(secondMonths), type(uint256).max);
 
         uint256 secondExpiry =
             block.timestamp > firstExpiry ? block.timestamp + MONTH * secondMonths : firstExpiry + MONTH * secondMonths;

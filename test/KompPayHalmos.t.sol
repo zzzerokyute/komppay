@@ -52,10 +52,10 @@ contract KompPayHalmosTest {
         uint256 supplyBefore = coin.totalSupply();
         uint256 paid = PRICE * (uint256(firstMonths) + uint256(secondMonths));
 
-        pay.subscribe(accountId, firstMonths);
+        pay.subscribe(accountId, firstMonths, type(uint256).max);
         uint256 firstExpiry = pay.expiresAt(accountId);
 
-        pay.subscribe(accountId, secondMonths);
+        pay.subscribe(accountId, secondMonths, type(uint256).max);
 
         assert(pay.expiresAt(accountId) > firstExpiry);
         assert(coin.balanceOf(address(pay)) == 0);

@@ -9,8 +9,9 @@ import {IKompPay} from "./IKompPay.sol";
 contract KompPay is IKompPay, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    uint256 public constant PRICE = 100_000 ether;
     uint256 public constant MONTH = 30 days;
+
+    uint256 public price = 100_000 ether;
 
     address public immutable token;
 
@@ -21,10 +22,13 @@ contract KompPay is IKompPay, ReentrancyGuard {
         token = token_;
     }
 
-    function subscribe(bytes32 accountId, uint8 months) external nonReentrant {
+    function subscribe(bytes32 accountId, uint8 months, uint256 maxPricePerMonth) external nonReentrant {
         if (months == 0) revert ZeroMonths();
 
-        uint256 amount = PRICE * uint256(months);
+        uint256 pricePerMonth = price;
+        if (pricePerMonth > maxPricePerMonth) revert PriceAboveMax(pricePerMonth, maxPricePerMonth);
+
+        uint256 amount = pricePerMonth * uint256(months);
         uint256 balanceBefore = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
         uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
