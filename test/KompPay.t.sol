@@ -326,6 +326,58 @@ contract KompPayTest is Test {
         assertEq(burning.balanceOf(address(burningPay)), 0);
     }
 
+    function testFuzz_expiryAndPrice(uint8 firstMonths, uint8 secondMonths, bytes32 accountId, uint32 gap) public {
+        uint256 first = bound(uint256(firstMonths), 1, 255);
+        uint256 second = bound(uint256(secondMonths), 1, 255);
+
+        _fuzzPayments(token, pay, false, first, second, accountId, gap);
+
+        MockBurnToken burning = new MockBurnToken();
+        KompPay burningPay = new KompPay(address(burning));
+        _fuzzPayments(burning, burningPay, true, first, second, accountId, gap);
+    }
+
+    function _fuzzPayments(
+        MockToken coin,
+        KompPay target,
+        bool burns,
+        uint256 firstMonths,
+        uint256 secondMonths,
+        bytes32 accountId,
+        uint32 gap
+    ) internal {
+        uint256 firstCost = PRICE * firstMonths;
+        uint256 secondCost = PRICE * secondMonths;
+        _fund(target, coin, firstCost + secondCost);
+
+        uint256 supplyBefore = coin.totalSupply();
+        uint256 deadBefore = coin.balanceOf(DEAD);
+
+        vm.prank(payer);
+        target.subscribe(accountId, uint8(firstMonths));
+        uint256 firstExpiry = block.timestamp + MONTH * firstMonths;
+        assertEq(target.expiresAt(accountId), firstExpiry);
+        assertEq(coin.balanceOf(address(target)), 0);
+
+        vm.warp(block.timestamp + gap);
+        vm.prank(payer);
+        target.subscribe(accountId, uint8(secondMonths));
+
+        uint256 secondExpiry =
+            block.timestamp > firstExpiry ? block.timestamp + MONTH * secondMonths : firstExpiry + MONTH * secondMonths;
+        assertEq(target.expiresAt(accountId), secondExpiry);
+        assertEq(coin.balanceOf(address(target)), 0);
+        assertEq(coin.balanceOf(payer), 0);
+
+        if (burns) {
+            assertEq(supplyBefore - coin.totalSupply(), firstCost + secondCost);
+            assertEq(coin.balanceOf(DEAD), deadBefore);
+        } else {
+            assertEq(coin.balanceOf(DEAD) - deadBefore, firstCost + secondCost);
+            assertEq(coin.totalSupply(), supplyBefore);
+        }
+    }
+
     function _fund(KompPay target, MockToken coin, uint256 amount) internal {
         coin.mint(payer, amount);
         vm.prank(payer);
