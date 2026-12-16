@@ -20,7 +20,7 @@
 
 komppay is one contract. The bytecode stays as deployed. There is no admin key and no withdraw function.
 
-A payer calls `subscribe` with an account id and a month count. The price is 100,000 KOMP per month. The contract pulls that amount from the payer. When the token can burn, the contract burns it. When the token cannot burn, the contract sends it to the dead address. The account id's expiry then moves forward by 30 days for each month.
+A payer calls `subscribe` with an account id and a month count. The price is 100,000 KOMP per month. The contract pulls that amount from the payer. When the token can burn, the contract burns the payment and any tokens already held. When the token cannot burn, the contract sends that same balance to the dead address. The account id's expiry then moves forward by 30 days for each month.
 
 Anyone can pay for any account id, including the zero id. The id is an opaque 32-byte value. The contract stores no personal data.
 
@@ -47,7 +47,7 @@ When the account is still current, new months are added to the old expiry. When 
 
 | Call | Effect |
 | --- | --- |
-| `subscribe(bytes32 accountId, uint8 months)` | Pulls `PRICE * months`, burns or sends that amount, then sets the expiry |
+| `subscribe(bytes32 accountId, uint8 months)` | Pulls `PRICE * months`, burns or sends the payment and any tokens already held, then sets the expiry |
 | `expiresAt(bytes32 accountId)` | Expiry timestamp, or 0 when the id has never been paid |
 | `token()` | Token set at deploy |
 | `burnable()` | True when the constructor's burn probe succeeded |
@@ -103,7 +103,7 @@ Halmos 0.3.3 is installed with `uv` on Python 3.12. The install command and what
 
 A successful `subscribe` leaves the contract with a zero token balance. A short transfer reverts with `FeeOnTransfer`. `months` of 0 reverts with `ZeroMonths`.
 
-Tokens sent straight to the contract, outside `subscribe`, stay there. The next `subscribe` reverts with `HoldsTokens`. Nothing in the contract can pull them back out.
+Tokens sent straight to the contract are burned, or sent to the dead address, on the next successful `subscribe`, together with that payment. The event amount is still the price. `HoldsTokens` reverts when that sink leaves a balance.
 
 Report a vulnerability in this contract the way [SECURITY.md](SECURITY.md) describes. The token itself is out of scope.
 
