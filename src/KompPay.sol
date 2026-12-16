@@ -98,8 +98,10 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
     function _tryBurn(uint256 amount) private returns (bool) {
         (bool ok, bytes memory data) = token.call(abi.encodeWithSignature("burn(uint256)", amount));
         if (!ok) return false;
-        if (data.length == 0) return true;
-        if (data.length != 32) return false;
-        return abi.decode(data, (bool));
+        if (data.length > 0) {
+            if (data.length < 32 || data.length > 32) return false;
+            return abi.decode(data, (bool));
+        }
+        return true;
     }
 }

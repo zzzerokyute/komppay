@@ -9,7 +9,13 @@ import {Test} from "forge-std/Test.sol";
 import {IKompPay} from "../src/IKompPay.sol";
 import {KompPay} from "../src/KompPay.sol";
 import {MockBurnToken} from "./mocks/MockBurnToken.sol";
-import {MockBurnFalse, MockBurnKeepsBalance, MockBurnReverts, MockBurnShortReturn} from "./mocks/MockBurnVariants.sol";
+import {
+    MockBurnFalse,
+    MockBurnKeepsBalance,
+    MockBurnLongReturn,
+    MockBurnReverts,
+    MockBurnShortReturn
+} from "./mocks/MockBurnVariants.sol";
 import {MockFeeToken} from "./mocks/MockFeeToken.sol";
 import {MockToken} from "./mocks/MockToken.sol";
 
@@ -312,6 +318,20 @@ contract KompPayTest is Test {
         assertEq(burning.totalSupply(), PRICE);
     }
 
+    function test_subscribe_revertsWhenBurnReturnsLongData() public {
+        MockBurnLongReturn burning = new MockBurnLongReturn();
+        KompPay burningPay = new KompPay(address(burning), owner);
+        bytes32 accountId = bytes32(uint256(16));
+        _fund(burningPay, burning, PRICE);
+
+        vm.expectRevert(IKompPay.BurnFailed.selector);
+        vm.prank(payer);
+        burningPay.subscribe(accountId, 1, type(uint256).max);
+
+        assertEq(burningPay.expiresAt(accountId), 0);
+        assertEq(burning.balanceOf(payer), PRICE);
+    }
+
     function test_subscribe_revertsWhenBurnReturnsGarbage() public {
         MockBurnShortReturn burning = new MockBurnShortReturn();
         KompPay burningPay = new KompPay(address(burning), owner);
@@ -364,6 +384,17 @@ contract KompPayTest is Test {
         vm.prank(payer);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
         pay.cancelPrice();
+    }
+
+    function test_proposePrice_allowsTheTopWhenTheDoubleWouldOverflow() public {
+        uint256 current = type(uint256).max / 2 + 1;
+        stdstore.target(address(pay)).sig(pay.price.selector).checked_write(current);
+
+        vm.prank(owner);
+        pay.proposePrice(type(uint256).max);
+
+        assertEq(pay.price(), current);
+        assertEq(pay.proposedPrice(), type(uint256).max);
     }
 
     function test_proposePrice_revertsOutsideTheBand() public {
