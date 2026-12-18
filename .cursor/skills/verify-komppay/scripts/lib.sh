@@ -69,9 +69,12 @@ wei_of() { py 'import sys; print(int(sys.argv[1]) * 10**int(sys.argv[2]))' "$1" 
 
 # komp_balance <rpc> <token> <address>: balance in wei as a decimal string.
 komp_balance() {
-  local data
+  local data out
   data="0x70a08231000000000000000000000000${3#0x}"
-  py 'import sys; print(int(sys.argv[1], 16))' "$(rpc "$1" eth_call "[{\"to\":\"$2\",\"data\":\"$data\"},\"latest\"]")"
+  # Past the upstream prune window this read fails for an address the fork has never touched.
+  out="$(rpc "$1" eth_call "[{\"to\":\"$2\",\"data\":\"$data\"},\"latest\"]")" ||
+    die "cannot read the \$KOMP balance of $3 on the fork. If doctor.sh exits 2, use an address from KOMP_BURNERS."
+  py 'import sys; print(int(sys.argv[1], 16))' "$out"
 }
 
 # holder_for <rpc> <token> <min-wei>: a real holder with at least min-wei on the fork.
