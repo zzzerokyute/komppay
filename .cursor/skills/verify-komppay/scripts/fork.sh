@@ -9,8 +9,10 @@ KOMP_TOKEN="${KOMP_TOKEN:-$KOMP_TOKEN_DEFAULT}"
 BURN_BPS="${KOMP_BURN_BPS:-500}"
 
 if pid_alive "$RUN/anvil.pid" && [[ -f "$FORK_ENV" ]]; then
-  if bash "$SKILL/scripts/doctor.sh" >/dev/null 2>&1; then
-    log "fork already running and healthy"
+  rc=0
+  bash "$SKILL/scripts/doctor.sh" >/dev/null 2>&1 || rc=$?
+  if [[ $rc -eq 0 || $rc -eq 2 ]]; then
+    log "fork already running$([[ $rc -eq 2 ]] && echo "; past the prune window, so only KOMP_BURNERS and state already read work")"
     cat "$FORK_ENV"
     exit 0
   fi
@@ -105,6 +107,18 @@ for _ in $(seq 1 240); do
 done
 [[ "$(rpc "$LOCAL_RPC" eth_chainId)" == "$CHAIN_ID_HEX" ]] || die "anvil did not answer chain id $CHAIN_ID; see $RUN/anvil.log"
 log "anvil up on 0.0.0.0:$ANVIL_PORT"
+
+# --- 3b. Keep mining past the upstream's prune window ------------------------
+# Before each block anvil runs the Prague block-hash system call, which writes one new slot of the
+# EIP-2935 history contract. Robinhood Chain's copy keeps 393168 slots indexed by the block number,
+# so every block touches a slot anvil has not read. anvil fetches it from the upstream at
+# FORK_BLOCK, and the public RPC prunes that state after about 15 minutes. From then on every
+# anvil_mine and every transaction fails. With no code at that address the system call touches no
+# storage. Only a contract that reads old block hashes from this contract would see a difference;
+# KompPay and the token do not. A pre-Prague --hardfork would also avoid the call, but it drops
+# EIP-7702, which delegated wallets on this chain use.
+rpc "$LOCAL_RPC" anvil_setCode "[\"$HISTORY_STORAGE\",\"0x\"]" >/dev/null
+[[ "$(rpc "$LOCAL_RPC" eth_getCode "[\"$HISTORY_STORAGE\",\"latest\"]")" == "0x" ]] || die "could not clear the EIP-2935 history contract"
 
 # --- 4. Deploy with the repo's own script -----------------------------------
 rm -rf "$RUN/broadcast"

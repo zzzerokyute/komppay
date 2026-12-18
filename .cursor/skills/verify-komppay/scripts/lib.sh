@@ -16,6 +16,8 @@ CHAIN_ID_HEX=0x1237
 KOMP_TOKEN_DEFAULT=0x11582724a2ff273b156a88e349b453c6c4288ab4
 DEAD=0x000000000000000000000000000000000000dEaD
 TRANSFER_TOPIC=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef
+# EIP-2935 block-hash history contract. See fork.sh, step 3b.
+HISTORY_STORAGE=0x0000F90827F1C53a10cb7A02335B175320002935
 
 # Well-known anvil dev accounts (mnemonic "test test ... junk"). Verification only. They hold
 # nothing on Robinhood mainnet that matters, and every anvil prints them at start.

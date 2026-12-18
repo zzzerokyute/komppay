@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Read-only check: is the fork worth driving? Exit 0 means yes. It sends no transactions.
+# Read-only check: is the fork worth driving? It sends no transactions.
+# Exit 0: everything works. Exit 2: the fork mines and the warmed burners work, but a
+# never-touched account cannot be read any more. Exit 1: do not use the fork.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -35,15 +37,22 @@ ok "token totalSupply() $(py 'import sys; print(int(sys.argv[1], 16))' "$supply"
 head="$(py 'import sys; print(int(sys.argv[1], 16))' "$(rpc "$FORK_RPC_URL" eth_blockNumber)")"
 ok "head $head, fork block $FORK_BLOCK, KompPay start block $KOMPPAY_START_BLOCK"
 
-# Warn when the upstream no longer serves state at the fork block. Then only state anvil has
-# already cached works: the warmed burners in KOMP_BURNERS. Fresh addresses fail.
-if pid_alive "$RUN/forwarder.pid"; then
-  upstream="http://127.0.0.1:$FORWARDER_PORT"
+# Mining must not depend on the upstream. fork.sh clears the EIP-2935 history contract; if it
+# has code again, every block will fail once the upstream prunes the fork block's state.
+[[ "$(rpc "$FORK_RPC_URL" eth_getCode "[\"$HISTORY_STORAGE\",\"latest\"]")" == "0x" ]] ||
+  fail "the EIP-2935 history contract at $HISTORY_STORAGE has code, so mining will stop once the upstream prunes block $FORK_BLOCK; rerun cleanup.sh and fork.sh"
+ok "EIP-2935 history contract cleared; new blocks need no upstream state"
+
+# Any state anvil has not read yet is fetched from the upstream at the fork block. A brand-new
+# random address is such a read. Exit 2 when it fails: the fork still mines, and the warmed
+# burners in KOMP_BURNERS and every account already touched still work, but a fresh wallet does not.
+probe="0x$(py 'import os; print(os.urandom(20).hex())')"
+age=$(($(date +%s) - FORK_STARTED_AT))
+if err="$(rpc "$FORK_RPC_URL" eth_getBalance "[\"$probe\",\"latest\"]" 2>&1)"; then
+  ok "a never-touched account reads fine (fork age ${age}s); fresh wallets work"
 else
-  upstream="${KOMP_FORK_UPSTREAM:-https://$RPC_HOST}"
-fi
-if rpc "$upstream" eth_call "[{\"to\":\"$KOMP_TOKEN\",\"data\":\"0x18160ddd\"},\"$(printf '0x%x' "$FORK_BLOCK")\"]" >/dev/null 2>&1; then
-  ok "upstream still serves state at block $FORK_BLOCK; fresh addresses work"
-else
-  echo "doctor: warn upstream no longer serves state at block $FORK_BLOCK (fork age $(($(date +%s) - FORK_STARTED_AT))s). Use the warmed burners in KOMP_BURNERS, or rerun cleanup.sh and fork.sh."
+  echo "doctor: LIMIT past the upstream prune window (fork age ${age}s). A never-touched account fails to read:" >&2
+  echo "doctor: LIMIT $err" >&2
+  echo "doctor: LIMIT use only KOMP_BURNERS and accounts already used on this fork, or rerun cleanup.sh and fork.sh" >&2
+  exit 2
 fi
