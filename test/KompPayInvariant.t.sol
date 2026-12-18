@@ -16,9 +16,12 @@ contract KompPayHandler is StdUtils {
     MockBurnToken public immutable token;
 
     uint256 public paid;
+    uint256 public gifted;
+    uint256 public unpaidGifts;
     uint256 public burned;
     bool public expiryDecreased;
     bool public priceOutOfBand;
+    bool public burnAboveCap;
 
     bytes32[] internal _seen;
     mapping(bytes32 => bool) public known;
@@ -43,6 +46,17 @@ contract KompPayHandler is StdUtils {
         if (afterPrice == 0 || afterPrice < before / 2 || afterPrice > before * 2) priceOutOfBand = true;
     }
 
+    function setBurnBps(uint16 bps) external {
+        pay.setBurnBps(uint16(bound(bps, 0, 1000)));
+    }
+
+    function gift(uint256 amount) external {
+        amount = bound(amount, 0, 1e30);
+        token.mint(address(pay), amount);
+        gifted += amount;
+        unpaidGifts += amount;
+    }
+
     function subscribe(bytes32 accountId, uint8 months) external {
         months = uint8(bound(uint256(months), 1, 255));
         uint256 amount = pay.price() * uint256(months);
@@ -63,8 +77,11 @@ contract KompPayHandler is StdUtils {
             _seen.push(accountId);
         }
         floor[accountId] = afterExpiry;
+        uint256 burnedNow = supplyBefore - token.totalSupply();
+        if (burnedNow * 10 > amount) burnAboveCap = true;
         paid += amount;
-        burned += supplyBefore - token.totalSupply();
+        burned += burnedNow;
+        unpaidGifts = 0;
     }
 
     function warp(uint32 delta) external {
@@ -90,16 +107,18 @@ contract KompPayInvariantTest is Test {
         handler = new KompPayHandler(token);
         pay = handler.pay();
 
-        bytes4[] memory selectors = new bytes4[](3);
+        bytes4[] memory selectors = new bytes4[](5);
         selectors[0] = handler.subscribe.selector;
         selectors[1] = handler.warp.selector;
         selectors[2] = handler.setPrice.selector;
+        selectors[3] = handler.setBurnBps.selector;
+        selectors[4] = handler.gift.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
         targetContract(address(handler));
     }
 
-    function invariant_contractHoldsNothing() public view {
-        assertEq(token.balanceOf(address(pay)), 0);
+    function invariant_contractHoldsOnlyGiftsSinceTheLastPayment() public view {
+        assertEq(token.balanceOf(address(pay)), handler.unpaidGifts());
     }
 
     function invariant_expiryNeverDecreases() public view {
@@ -112,7 +131,13 @@ contract KompPayInvariantTest is Test {
     }
 
     function invariant_paidSplitsBetweenBurnAndTreasury() public view {
-        assertEq(handler.burned() + token.balanceOf(handler.TREASURY()), handler.paid());
+        uint256 held = token.balanceOf(address(pay));
+        assertEq(handler.burned() + token.balanceOf(handler.TREASURY()) + held, handler.paid() + handler.gifted());
+    }
+
+    function invariant_burnStaysUnderTenPercent() public view {
+        assertFalse(handler.burnAboveCap());
+        assertLe(pay.burnBps(), pay.MAX_BURN_BPS());
     }
 
     function invariant_priceStaysInBand() public view {

@@ -635,6 +635,46 @@ contract KompPayTest is Test {
         assertEq(pay.priceEffectiveAt(), 0);
     }
 
+    function testFuzz_splitsThePayment(uint16 bps, uint256 nextPrice, uint8 months, uint256 gift) public {
+        bps = uint16(bound(bps, 0, pay.MAX_BURN_BPS()));
+        nextPrice = bound(nextPrice, PRICE / 2, PRICE * 2);
+        uint256 count = bound(uint256(months), 1, 255);
+        gift = bound(gift, 0, 1e30);
+
+        vm.startPrank(owner);
+        pay.setBurnBps(bps);
+        pay.proposePrice(nextPrice);
+        vm.warp(block.timestamp + pay.PRICE_DELAY());
+        pay.applyPrice();
+        vm.stopPrank();
+
+        uint256 amount = nextPrice * count;
+        token.mint(address(pay), gift);
+        _fund(pay, token, amount);
+        uint256 supplyBefore = token.totalSupply();
+
+        vm.prank(payer);
+        pay.subscribe(bytes32(0), uint8(count), nextPrice);
+
+        uint256 burned = supplyBefore - token.totalSupply();
+        assertEq(burned, amount * bps / 10_000);
+        assertLe(burned * 10, amount);
+        assertEq(burned + token.balanceOf(treasury), amount + gift);
+        assertEq(token.balanceOf(address(pay)), 0);
+    }
+
+    function testFuzz_setBurnBps(uint16 bps) public {
+        vm.prank(owner);
+        if (bps > 1000) {
+            vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsAboveMax.selector, bps));
+            pay.setBurnBps(bps);
+            assertEq(pay.burnBps(), BURN_BPS);
+        } else {
+            pay.setBurnBps(bps);
+            assertEq(pay.burnBps(), bps);
+        }
+    }
+
     function testFuzz_expiryAndPrice(uint8 firstMonths, uint8 secondMonths, bytes32 accountId, uint32 gap) public {
         uint256 first = bound(uint256(firstMonths), 1, 255);
         uint256 second = bound(uint256(secondMonths), 1, 255);

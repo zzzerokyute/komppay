@@ -74,6 +74,32 @@ contract KompPayHalmosTest {
         assert(burned * 20 == paid);
     }
 
+    function check_anyBurnBpsSplitsOnePayment(uint16 bps, bytes32 accountId) public {
+        if (bps > 1000) return;
+        pay.setBurnBps(bps);
+
+        uint256 supplyBefore = coin.totalSupply();
+        pay.subscribe(accountId, 1, type(uint256).max);
+
+        uint256 burned = supplyBefore - coin.totalSupply();
+        assert(coin.balanceOf(address(pay)) == 0);
+        assert(burned + coin.balanceOf(TREASURY) == PRICE);
+        assert(burned == PRICE * bps / 10_000);
+        assert(burned <= PRICE / 10);
+    }
+
+    function check_setBurnBpsCap(uint16 bps) public {
+        uint16 before = pay.burnBps();
+        (bool ok,) = address(pay).call(abi.encodeWithSignature("setBurnBps(uint16)", bps));
+        if (bps > 1000) {
+            assert(!ok);
+            assert(pay.burnBps() == before);
+        } else {
+            assert(ok);
+            assert(pay.burnBps() == bps);
+        }
+    }
+
     function check_applyKeepsExpiry(uint256 nextPrice, uint8 months, bytes32 accountId) public {
         if (months == 0 || nextPrice < PRICE / 2 || nextPrice > PRICE * 2) return;
 
