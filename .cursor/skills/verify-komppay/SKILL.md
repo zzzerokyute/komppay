@@ -21,12 +21,13 @@ The script:
 
 1. Finds a working upstream for `rpc.mainnet.chain.robinhood.com`. See "Upstream" below.
 2. Picks the fork block and starts `anvil` on `0.0.0.0:8545` with chain id 4663.
-3. Runs `forge script script/Deploy.s.sol:Deploy --broadcast` with `KOMP_TOKEN` set to the real token, `KOMP_TREASURY_SAFE` set to anvil dev account 1, `KOMP_OWNER_SAFE` set to anvil dev account 2, and `KOMP_BURN_BPS=500`. Dev account 0 deploys. The dev accounts stand in for the treasury Safe and the owner Safe. A fork has no Safe to sign with. The broadcast record goes to `run/broadcast/`, so the repo's `broadcast/` stays clean.
-4. Reads `token()`, `treasury()`, `owner()` and `burnBps()` back from the deployed contract and stops if any differ.
-5. Warms the burner accounts (dev accounts 3 to 9). See "Fork age" below.
-6. Writes `run/fork.env`.
+3. Clears the code of the EIP-2935 block-hash history contract (`0x0000F90827F1C53a10cb7A02335B175320002935`) on the fork, so new blocks never need upstream state. See "Fork age" below.
+4. Runs `forge script script/Deploy.s.sol:Deploy --broadcast` with `KOMP_TOKEN` set to the real token, `KOMP_TREASURY_SAFE` set to anvil dev account 1, `KOMP_OWNER_SAFE` set to anvil dev account 2, and `KOMP_BURN_BPS=500`. Dev account 0 deploys. The dev accounts stand in for the treasury Safe and the owner Safe. A fork has no Safe to sign with. The broadcast record goes to `run/broadcast/`, so the repo's `broadcast/` stays clean.
+5. Reads `token()`, `treasury()`, `owner()` and `burnBps()` back from the deployed contract and stops if any differ.
+6. Warms the burner accounts (dev accounts 3 to 9). See "Fork age" below.
+7. Writes `run/fork.env`.
 
-From cold it takes about 35 to 45 seconds. It is idempotent: while the fork is healthy a second run prints `run/fork.env` and exits 0. A failed run stops everything it started.
+From cold it took 23 seconds on the Ubuntu VM, with no cached holder and a new fork block. It is idempotent: while the fork is healthy a second run prints `run/fork.env` and exits 0. A failed run stops everything it started.
 
 `run/fork.env` has these keys:
 
@@ -62,7 +63,12 @@ The public RPC is not an archive node. It serves state for roughly the last 5000
 - `FORK_BLOCK=<n>`: fork that block. It fails with a clear message when the upstream no longer has its state.
 - `FORK_BLOCK=latest`: take the head.
 
-anvil reads upstream state lazily. Once the fork block falls out of the upstream window, any read anvil has not cached yet fails, for example the balance of a brand new address. `fork.sh` therefore warms dev accounts 3 to 9: for each one it sends a real fund, approve and subscribe, then reverts all of them with a snapshot. anvil keeps the cached reads after the revert, so these accounts can fund, approve and subscribe for as long as anvil runs. Use them as burner wallets for long sessions. A fresh random address works only while `doctor.sh` says the upstream still serves the fork block. With an archive RPC in `KOMP_FORK_UPSTREAM` this limit goes away.
+anvil reads upstream state lazily, at the fork block. Once the upstream prunes that block, about 15 minutes after the fork starts, any read anvil has not cached fails with `historical state ... is not available`. Two things hit this.
+
+- Every new block. Before each block anvil runs the Prague block-hash system call, which writes the EIP-2935 history contract. Robinhood Chain's copy keeps 393168 slots indexed by block number, so each block touches a slot anvil has never read. Left alone, every `anvil_mine` and every transaction fails after about 15 minutes. `fork.sh` sets that contract's code to empty on the fork, so the system call touches no storage and blocks build from local state for as long as anvil runs. Only a contract that reads old block hashes from that contract would notice. KompPay and the token do not. A pre-Prague `--hardfork` would also skip the call, but it drops EIP-7702, which delegated wallets on this chain use.
+- The first read of any account or token balance slot nobody has touched yet, for example a brand-new wallet. This cannot be fixed without an archive upstream. `fork.sh` warms dev accounts 3 to 9: for each one it sends a real fund, approve and subscribe, then reverts all of them with a snapshot. anvil keeps the cached reads after the revert, so these accounts can be funded, approve and subscribe for as long as anvil runs. Use them as burner wallets for anything longer than 15 minutes. A fresh random address works only while `doctor.sh` exits 0.
+
+With an archive RPC in `KOMP_FORK_UPSTREAM` the second limit goes away.
 
 The burner keys are the well-known anvil test keys, for verification only:
 
@@ -85,7 +91,11 @@ All of these read `run/fork.env`.
 bash .cursor/skills/verify-komppay/scripts/doctor.sh
 ```
 
-Doctor sends no transactions. It checks that `run/anvil.pid` is alive, that `FORK_RPC_URL` and `FORK_RPC_URL_LAN` answer chain id 4663, that KompPay has code and `token()` is the real token, and that the token answers `totalSupply()`. Exit 0 means the fork is worth driving. It also warns when the upstream no longer serves the fork block, which means only the warmed burners work.
+Doctor sends no transactions. It checks that `run/anvil.pid` is alive, that `FORK_RPC_URL` and `FORK_RPC_URL_LAN` answer chain id 4663, that KompPay has code and `token()` is the real token, that the token answers `totalSupply()`, and that the EIP-2935 history contract has no code. Then it reads the balance of a random never-touched address.
+
+- Exit 0: everything works, fresh wallets included.
+- Exit 2: past the prune window. It prints `doctor: LIMIT` lines with the upstream's error. The fork still mines, and `KOMP_BURNERS` and every account already used still work. A fresh wallet does not.
+- Exit 1: do not use the fork.
 
 ## Prove
 
@@ -102,6 +112,14 @@ It writes `artifacts/prove/` and prints one line per check, then `PASS` or exits
 `summary.json` holds every hash, balance and check. `fund.log` names the holder.
 
 `prove.sh` reverts to its own snapshot at the end. That would also remove anyone else's work on the fork, so it refuses when the head has moved past `KOMPPAY_START_BLOCK`. Run it right after `fork.sh`, or set `KOMP_PROVE_SHARED=1` when a revert of the shared fork is fine.
+
+## Age check
+
+```bash
+bash .cursor/skills/verify-komppay/scripts/age-check.sh
+```
+
+Run it 30 minutes or more after `fork.sh`. It mines 5 blocks, funds the last warmed burner (dev account 9) with real $KOMP, has it approve and subscribe with its own key under the account id `keccak256("verify-komppay:age-check")`, mines 3 more, and tries to fund a brand-new address, which must fail past the window. Nothing is reverted, so the `Subscribed` event stays on the fork. Evidence goes to `artifacts/age-check/summary.json`.
 
 ## Forge tests
 
