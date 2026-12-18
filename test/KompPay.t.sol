@@ -556,6 +556,38 @@ contract KompPayTest is Test {
         assertEq(token.balanceOf(treasury), TO_TREASURY * 3);
     }
 
+    function test_setBurnBps_isOwnerOnly() public {
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.setBurnBps(0);
+        assertEq(pay.burnBps(), BURN_BPS);
+    }
+
+    function test_setBurnBps_revertsAboveTheCap() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsAboveMax.selector, 1001));
+        pay.setBurnBps(1001);
+        assertEq(pay.burnBps(), BURN_BPS);
+    }
+
+    function test_setBurnBps_changesTheNextSplitAtOnce() public {
+        bytes32 accountId = bytes32(uint256(21));
+        _fund(pay, token, PRICE);
+
+        vm.expectEmit(false, false, false, true, address(pay));
+        emit IKompPay.BurnBpsChanged(BURN_BPS, 1000);
+        vm.prank(owner);
+        pay.setBurnBps(1000);
+        assertEq(pay.burnBps(), 1000);
+
+        uint256 supplyBefore = token.totalSupply();
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE);
+
+        assertEq(token.totalSupply(), supplyBefore - 10_000 ether);
+        assertEq(token.balanceOf(treasury), 90_000 ether);
+    }
+
     function test_applyPrice_revertsWithoutAProposal() public {
         vm.prank(owner);
         vm.expectRevert(IKompPay.NoProposal.selector);

@@ -91,6 +91,13 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
         priceEffectiveAt = 0;
     }
 
+    function setBurnBps(uint16 newBurnBps) external onlyOwner {
+        if (newBurnBps > MAX_BURN_BPS) revert BurnBpsAboveMax(newBurnBps);
+        uint16 oldBurnBps = burnBps;
+        burnBps = newBurnBps;
+        emit BurnBpsChanged(oldBurnBps, newBurnBps);
+    }
+
     function renounceOwnership() public pure override {
         revert RenounceDisabled();
     }

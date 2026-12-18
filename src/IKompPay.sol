@@ -26,6 +26,7 @@ interface IKompPay {
     );
     event PriceProposed(uint256 newPrice, uint256 effectiveAt);
     event PriceChanged(uint256 oldPrice, uint256 newPrice);
+    event BurnBpsChanged(uint16 oldBurnBps, uint16 newBurnBps);
 
     function token() external view returns (address);
     function treasury() external view returns (address);
@@ -41,4 +42,5 @@ interface IKompPay {
     function proposePrice(uint256 newPrice) external;
     function applyPrice() external;
     function cancelPrice() external;
+    function setBurnBps(uint16 newBurnBps) external;
 }
