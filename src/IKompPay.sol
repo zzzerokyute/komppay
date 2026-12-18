@@ -4,6 +4,8 @@ pragma solidity 0.8.28;
 interface IKompPay {
     error ZeroMonths();
     error InvalidToken();
+    error InvalidTreasury();
+    error BurnBpsAboveMax(uint16 burnBps);
     error FeeOnTransfer(uint256 expected, uint256 received);
     error BurnFailed();
     error HoldsTokens(uint256 balance);
@@ -13,11 +15,22 @@ interface IKompPay {
     error PriceNotReady(uint256 effectiveAt);
     error RenounceDisabled();
 
-    event Subscribed(bytes32 indexed accountId, address indexed payer, uint8 months, uint256 amount, uint256 newExpiry);
+    event Subscribed(
+        bytes32 indexed accountId,
+        address indexed payer,
+        uint8 months,
+        uint256 amount,
+        uint256 burned,
+        uint256 toTreasury,
+        uint256 newExpiry
+    );
     event PriceProposed(uint256 newPrice, uint256 effectiveAt);
     event PriceChanged(uint256 oldPrice, uint256 newPrice);
 
     function token() external view returns (address);
+    function treasury() external view returns (address);
+    function burnBps() external view returns (uint16);
+    function MAX_BURN_BPS() external view returns (uint16);
     function price() external view returns (uint256);
     function proposedPrice() external view returns (uint256);
     function priceEffectiveAt() external view returns (uint256);

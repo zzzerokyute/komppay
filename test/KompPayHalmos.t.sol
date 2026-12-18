@@ -14,6 +14,12 @@ contract TinyToken {
         totalSupply += amount;
     }
 
+    function transfer(address to, uint256 amount) external returns (bool) {
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+
     function approve(address spender, uint256 amount) external returns (bool) {
         allowance[msg.sender][spender] = amount;
         return true;
@@ -36,20 +42,21 @@ contract KompPayHalmosTest {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     uint256 private constant PRICE = 100_000 ether;
+    address private constant TREASURY = address(0xBEEF);
 
     TinyToken internal coin;
     KompPay internal pay;
 
     function setUp() public {
         coin = new TinyToken();
-        pay = new KompPay(address(coin), address(this));
+        pay = new KompPay(address(coin), TREASURY, address(this), 500);
 
         uint256 bank = PRICE * 255 * 2;
         coin.mint(address(this), bank);
         coin.approve(address(pay), type(uint256).max);
     }
 
-    function check_burnTwoPayments(uint8 firstMonths, uint8 secondMonths, bytes32 accountId) public {
+    function check_splitTwoPayments(uint8 firstMonths, uint8 secondMonths, bytes32 accountId) public {
         if (firstMonths == 0 || secondMonths == 0) return;
 
         uint256 supplyBefore = coin.totalSupply();
@@ -61,8 +68,10 @@ contract KompPayHalmosTest {
         pay.subscribe(accountId, secondMonths, type(uint256).max);
 
         assert(pay.expiresAt(accountId) > firstExpiry);
+        uint256 burned = supplyBefore - coin.totalSupply();
         assert(coin.balanceOf(address(pay)) == 0);
-        assert(supplyBefore - coin.totalSupply() == paid);
+        assert(burned + coin.balanceOf(TREASURY) == paid);
+        assert(burned * 20 == paid);
     }
 
     function check_applyKeepsExpiry(uint256 nextPrice, uint8 months, bytes32 accountId) public {

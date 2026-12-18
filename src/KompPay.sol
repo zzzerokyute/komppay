@@ -14,18 +14,25 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
     uint256 public constant MONTH = 30 days;
     uint256 public constant PRICE_DELAY = 48 hours;
     uint256 public constant INITIAL_PRICE = 100_000 ether;
+    uint16 public constant MAX_BURN_BPS = 1000;
 
     uint256 public price;
     uint256 public proposedPrice;
     uint256 public priceEffectiveAt;
+    uint16 public burnBps;
 
     address public immutable token;
+    address public immutable treasury;
 
     mapping(bytes32 accountId => uint256 expiry) public expiresAt;
 
-    constructor(address token_, address initialOwner) Ownable(initialOwner) {
+    constructor(address token_, address treasury_, address initialOwner, uint16 burnBps_) Ownable(initialOwner) {
         if (token_.code.length == 0) revert InvalidToken();
+        if (treasury_ == address(0)) revert InvalidTreasury();
+        if (burnBps_ > MAX_BURN_BPS) revert BurnBpsAboveMax(burnBps_);
         token = token_;
+        treasury = treasury_;
+        burnBps = burnBps_;
         price = INITIAL_PRICE;
     }
 
@@ -41,7 +48,7 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
         uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
         if (received != amount) revert FeeOnTransfer(amount, received);
 
-        _burnHeld();
+        (uint256 burned, uint256 toTreasury) = _settle(balanceBefore + received, amount);
 
         uint256 start = expiresAt[accountId];
         if (block.timestamp > start) {
@@ -50,7 +57,7 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
         uint256 newExpiry = start + MONTH * uint256(months);
         expiresAt[accountId] = newExpiry;
 
-        emit Subscribed(accountId, msg.sender, months, amount, newExpiry);
+        emit Subscribed(accountId, msg.sender, months, amount, burned, toTreasury, newExpiry);
     }
 
     function proposePrice(uint256 newPrice) external onlyOwner {
@@ -88,9 +95,12 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
         revert RenounceDisabled();
     }
 
-    function _burnHeld() private {
-        uint256 held = IERC20(token).balanceOf(address(this));
-        if (!_tryBurn(held)) revert BurnFailed();
+    function _settle(uint256 held, uint256 amount) private returns (uint256 burned, uint256 toTreasury) {
+        burned = amount * burnBps / 10_000;
+        if (burned != 0 && !_tryBurn(burned)) revert BurnFailed();
+        toTreasury = IERC20(token).balanceOf(address(this));
+        if (toTreasury != held - burned) revert BurnFailed();
+        IERC20(token).safeTransfer(treasury, toTreasury);
         uint256 leftover = IERC20(token).balanceOf(address(this));
         if (leftover != 0) revert HoldsTokens(leftover);
     }

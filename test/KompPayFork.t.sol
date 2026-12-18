@@ -10,6 +10,9 @@ contract KompPayForkTest is Test {
     address private constant DEAD = 0x000000000000000000000000000000000000dEaD;
     uint256 private constant PRICE = 100_000 ether;
     uint256 private constant MONTH = 30 days;
+    uint16 private constant BURN_BPS = 500;
+    uint256 private constant BURNED = 5_000 ether;
+    uint256 private constant TO_TREASURY = 95_000 ether;
 
     function test_fork_transferHasNoFeeAndBurnReducesSupply() public {
         if (!_fork()) return;
@@ -41,10 +44,11 @@ contract KompPayForkTest is Test {
         assertEq(token.totalSupply(), supplyBefore - amount);
     }
 
-    function test_fork_subscribeBurnsOneMonth() public {
+    function test_fork_subscribeSplitsOneMonth() public {
         if (!_fork()) return;
 
-        KompPay pay = new KompPay(KOMP, makeAddr("owner"));
+        address treasury = makeAddr("treasury");
+        KompPay pay = new KompPay(KOMP, treasury, makeAddr("owner"), BURN_BPS);
         address payer = makeAddr("payer");
         deal(KOMP, payer, PRICE);
 
@@ -60,7 +64,8 @@ contract KompPayForkTest is Test {
         pay.subscribe(accountId, 1, PRICE);
 
         assertEq(pay.price(), PRICE);
-        assertEq(token.totalSupply(), supplyBefore - PRICE);
+        assertEq(token.totalSupply(), supplyBefore - BURNED);
+        assertEq(token.balanceOf(treasury), TO_TREASURY);
         assertEq(token.balanceOf(address(pay)), 0);
         assertEq(token.balanceOf(DEAD), deadBefore);
         assertEq(token.balanceOf(payer), 0);

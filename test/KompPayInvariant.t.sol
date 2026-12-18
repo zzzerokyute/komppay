@@ -9,6 +9,7 @@ import {MockBurnToken} from "./mocks/MockBurnToken.sol";
 
 contract KompPayHandler is StdUtils {
     address private constant PAYER = address(0xCAFE);
+    address public constant TREASURY = address(0xBEEF);
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     KompPay public immutable pay;
@@ -25,7 +26,7 @@ contract KompPayHandler is StdUtils {
 
     constructor(MockBurnToken token_) {
         token = token_;
-        pay = new KompPay(address(token_), address(this));
+        pay = new KompPay(address(token_), TREASURY, address(this), 500);
     }
 
     function setPrice(uint256 nextPrice) external {
@@ -110,8 +111,8 @@ contract KompPayInvariantTest is Test {
         }
     }
 
-    function invariant_paidMatchesSupplyDrop() public view {
-        assertEq(handler.burned(), handler.paid());
+    function invariant_paidSplitsBetweenBurnAndTreasury() public view {
+        assertEq(handler.burned() + token.balanceOf(handler.TREASURY()), handler.paid());
     }
 
     function invariant_priceStaysInBand() public view {
