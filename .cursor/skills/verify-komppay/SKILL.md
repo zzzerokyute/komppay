@@ -1,0 +1,129 @@
+---
+name: verify-komppay
+description: Start a local anvil fork of Robinhood Chain with KompPay deployed by script/Deploy.s.sol and real $KOMP available, then prove a real subscribe and a snapshot revert on it. Use to give the web app or the payment service a chain to drive, or to check KompPay against the live token.
+---
+
+# Verify KompPay
+
+This skill runs a fork of Robinhood Chain mainnet (chain id 4663) in anvil, deploys KompPay with the repository's own `script/Deploy.s.sol`, and points it at the real $KOMP token at `0x11582724a2ff273b156a88e349b453c6c4288ab4`. Tokens for a test wallet come from a real holder through anvil impersonation. Nothing mints $KOMP and nothing writes the token's storage.
+
+Run it on Linux. Foundry 1.10.1 comes from the repo's `mise.toml`. The scripts also need `curl`, `jq`, `python3`, and bash 4 or later.
+
+## Launch
+
+From the repo root:
+
+```bash
+bash .cursor/skills/verify-komppay/scripts/fork.sh
+```
+
+The script:
+
+1. Finds a working upstream for `rpc.mainnet.chain.robinhood.com`. See "Upstream" below.
+2. Picks the fork block and starts `anvil` on `0.0.0.0:8545` with chain id 4663.
+3. Runs `forge script script/Deploy.s.sol:Deploy --broadcast` with `KOMP_TOKEN` set to the real token, `KOMP_TREASURY_SAFE` set to anvil dev account 1, `KOMP_OWNER_SAFE` set to anvil dev account 2, and `KOMP_BURN_BPS=500`. Dev account 0 deploys. The dev accounts stand in for the treasury Safe and the owner Safe. A fork has no Safe to sign with. The broadcast record goes to `run/broadcast/`, so the repo's `broadcast/` stays clean.
+4. Reads `token()`, `treasury()`, `owner()` and `burnBps()` back from the deployed contract and stops if any differ.
+5. Warms the burner accounts (dev accounts 3 to 9). See "Fork age" below.
+6. Writes `run/fork.env`.
+
+From cold it takes about 35 to 45 seconds. It is idempotent: while the fork is healthy a second run prints `run/fork.env` and exits 0. A failed run stops everything it started.
+
+`run/fork.env` has these keys:
+
+- `FORK_RPC_URL`: `http://127.0.0.1:8545`, for use inside the same machine.
+- `FORK_RPC_URL_LAN`: the same anvil on this machine's LAN address, for another machine. Discovered at run time.
+- `CHAIN_ID`: 4663.
+- `FORK_BLOCK`: the upstream block the fork starts from.
+- `KOMP_TOKEN`: the real $KOMP address.
+- `KOMPPAY_ADDRESS`, `KOMPPAY_START_BLOCK`: the deployed contract and the block of its deploy transaction. Scan logs from this block.
+- `KOMP_TREASURY`, `KOMP_OWNER`, `KOMP_BURN_BPS`: what the contract was deployed with.
+- `KOMP_PRICE_WEI`: `price()` at deploy, 100000 KOMP.
+- `KOMP_HOLDER`: the real holder that funds test wallets.
+- `KOMP_BURNERS`: the warmed dev accounts, comma separated.
+- `FORK_STARTED_AT`: unix time the fork was written.
+
+It holds no secrets. A consumer loads it with `set -a; . run/fork.env; set +a`.
+
+## Upstream
+
+`fork.sh` tries these in order.
+
+1. `KOMP_FORK_UPSTREAM`, when set. It is used as is, and must answer `eth_chainId` with 4663. Set it for an archive RPC or a private endpoint. Its value is not written to `run/`.
+2. `https://rpc.mainnet.chain.robinhood.com` through the system resolver, when it answers `eth_chainId` with 4663.
+3. A forwarder. Some networks resolve the RPC host to a block page. Then `fork.sh` resolves the host over DNS over HTTPS (Cloudflare `1.1.1.1`, then Google `8.8.8.8`), keeps each address that answers `eth_chainId` 4663 over TLS verified for the real host name, and starts `scripts/forwarder.py` on `127.0.0.1:8544`. The forwarder sends each request to those addresses with the real host name for SNI and certificate checks. It never turns TLS verification off. anvil forks from `http://127.0.0.1:8544`.
+
+`KOMP_RPC_HOST`, `KOMP_ANVIL_PORT`, and `KOMP_FORWARDER_PORT` override the host and the two ports.
+
+## Fork block and fork age
+
+The public RPC is not an archive node. It serves state for roughly the last 5000 to 10000 blocks, about 10 to 20 minutes on this chain. Older blocks answer `historical state ... is not available`.
+
+- `FORK_BLOCK` unset: reuse the block in `run/fork.block` from the last run while the upstream still serves it, else take the head. A rerun within that window forks the same block and deploys KompPay at the same address with the same transaction hash.
+- `FORK_BLOCK=<n>`: fork that block. It fails with a clear message when the upstream no longer has its state.
+- `FORK_BLOCK=latest`: take the head.
+
+anvil reads upstream state lazily. Once the fork block falls out of the upstream window, any read anvil has not cached yet fails, for example the balance of a brand new address. `fork.sh` therefore warms dev accounts 3 to 9: for each one it sends a real fund, approve and subscribe, then reverts all of them with a snapshot. anvil keeps the cached reads after the revert, so these accounts can fund, approve and subscribe for as long as anvil runs. Use them as burner wallets for long sessions. A fresh random address works only while `doctor.sh` says the upstream still serves the fork block. With an archive RPC in `KOMP_FORK_UPSTREAM` this limit goes away.
+
+The burner keys are the well-known anvil test keys, for verification only:
+
+```bash
+mise exec -- cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 3
+```
+
+## Helpers
+
+All of these read `run/fork.env`.
+
+- `scripts/fund.sh <address> <whole-KOMP>`: impersonates `KOMP_HOLDER` (or finds another real holder from the token's Transfer logs when it runs short), sends a real `transfer`, checks the recipient balance rose by exactly that amount, and sends 1 ETH of gas from dev account 0 when the recipient has less than 0.1 ETH. Prints the transfer hash. The holder gets gas through `anvil_setBalance` on native ETH only.
+- `scripts/snapshot.sh`: prints an anvil snapshot id.
+- `scripts/revert.sh <id>`: rolls back to that snapshot and prints the new head. anvil drops that snapshot, every later snapshot, and every later block. It reverts everyone's transactions on this fork, not only yours.
+- `scripts/mine.sh <n>`: mines n empty blocks and prints the new head.
+
+## Doctor
+
+```bash
+bash .cursor/skills/verify-komppay/scripts/doctor.sh
+```
+
+Doctor sends no transactions. It checks that `run/anvil.pid` is alive, that `FORK_RPC_URL` and `FORK_RPC_URL_LAN` answer chain id 4663, that KompPay has code and `token()` is the real token, and that the token answers `totalSupply()`. Exit 0 means the fork is worth driving. It also warns when the upstream no longer serves the fork block, which means only the warmed burners work.
+
+## Prove
+
+```bash
+bash .cursor/skills/verify-komppay/scripts/prove.sh
+```
+
+It writes `artifacts/prove/` and prints one line per check, then `PASS` or exits non-zero.
+
+1. `1-token.json`: chain id 4663, and the token's `symbol()` (`KOMP`), `name()`, `decimals()` and `totalSupply()` from the fork.
+2. A fresh wallet from `cast wallet new` is funded with exactly one month's price by `fund.sh`. It signs `approve` and `subscribe(accountId, 1, price)` with its own key. `2-subscribe-receipt.json` is the receipt with the `Subscribed` event. The checks: the event's account id, payer, months and amount; `burned` is `amount * burnBps / 10000`; `burned + toTreasury` equals the amount; total supply fell by `burned`; the treasury rose by `toTreasury`; KompPay holds zero after; the expiry is the block time plus 30 days.
+3. It reverts to a snapshot taken before the funding. The fund, approve and subscribe receipts are gone, the head is back, and every balance, the total supply and the expiry are back.
+
+`summary.json` holds every hash, balance and check. `fund.log` names the holder.
+
+`prove.sh` reverts to its own snapshot at the end. That would also remove anyone else's work on the fork, so it refuses when the head has moved past `KOMPPAY_START_BLOCK`. Run it right after `fork.sh`, or set `KOMP_PROVE_SHARED=1` when a revert of the shared fork is fine.
+
+## Forge tests
+
+```bash
+mise exec -- forge test
+ROBINHOOD_RPC_URL=http://127.0.0.1:8544 mise exec -- forge test --match-contract KompPayForkTest
+```
+
+Without `ROBINHOOD_RPC_URL` the two fork tests skip. With the forwarder running they fork the live chain head and run. Use `https://rpc.mainnet.chain.robinhood.com` instead when it resolves correctly. Those tests use `deal`, which writes token storage. The real-holder path is `prove.sh`.
+
+## What is not proven here
+
+- The Safes. The fork uses dev accounts for the treasury and the owner.
+- Ownership changes, `proposePrice` and `setBurnBps` on the fork. The unit, invariant and Halmos tests cover them.
+- Anything after anvil stops. The fork is in memory. Rerun `fork.sh`.
+
+## Cleanup
+
+```bash
+bash .cursor/skills/verify-komppay/scripts/cleanup.sh
+```
+
+Cleanup stops the anvil and the forwarder that `fork.sh` started, by their recorded process groups, and removes `run/fork.env`. It keeps `artifacts/` and `run/fork.block`. `run/` and `artifacts/` are gitignored.
+
+When you copy this repo into a machine with `rsync --delete`, exclude `.cursor/skills/verify-komppay/run` and `.cursor/skills/verify-komppay/artifacts`, or the copy deletes a live `run/fork.env`.
