@@ -57,16 +57,16 @@ It holds no secrets. A consumer loads it with `set -a; . run/fork.env; set +a`.
 
 ## Fork block and fork age
 
-The public RPC is not an archive node. It serves state for roughly the last 5000 to 10000 blocks, about 10 to 20 minutes on this chain. Older blocks answer `historical state ... is not available`.
+The public RPC is not an archive node. On 2026-12-18 it served state 5000 blocks back and not 10000 blocks back, and a fork block aged out about 14 minutes after it was the head. Older blocks answer `historical state ... is not available`.
 
 - `FORK_BLOCK` unset: reuse the block in `run/fork.block` from the last run while the upstream still serves it, else take the head. A rerun within that window forks the same block and deploys KompPay at the same address with the same transaction hash.
 - `FORK_BLOCK=<n>`: fork that block. It fails with a clear message when the upstream no longer has its state.
 - `FORK_BLOCK=latest`: take the head.
 
-anvil reads upstream state lazily, at the fork block. Once the upstream prunes that block, about 15 minutes after the fork starts, any read anvil has not cached fails with `historical state ... is not available`. Two things hit this.
+anvil reads upstream state lazily, at the fork block. Once the upstream prunes that block, about 14 minutes after the fork starts, any read anvil has not cached fails with `historical state ... is not available`. Two things hit this.
 
-- Every new block. Before each block anvil runs the Prague block-hash system call, which writes the EIP-2935 history contract. Robinhood Chain's copy keeps 393168 slots indexed by block number, so each block touches a slot anvil has never read. Left alone, every `anvil_mine` and every transaction fails after about 15 minutes. `fork.sh` sets that contract's code to empty on the fork, so the system call touches no storage and blocks build from local state for as long as anvil runs. Only a contract that reads old block hashes from that contract would notice. KompPay and the token do not. A pre-Prague `--hardfork` would also skip the call, but it drops EIP-7702, which delegated wallets on this chain use.
-- The first read of any account or token balance slot nobody has touched yet, for example a brand-new wallet. This cannot be fixed without an archive upstream. `fork.sh` warms dev accounts 3 to 9: for each one it sends a real fund, approve and subscribe, then reverts all of them with a snapshot. anvil keeps the cached reads after the revert, so these accounts can be funded, approve and subscribe for as long as anvil runs. Use them as burner wallets for anything longer than 15 minutes. A fresh random address works only while `doctor.sh` exits 0.
+- Every new block. Before each block anvil runs the Prague block-hash system call, which writes the EIP-2935 history contract. Robinhood Chain's copy keeps 393168 slots indexed by block number, so each block touches a slot anvil has never read. Left alone, every `anvil_mine` and every transaction fails after about 14 minutes. `fork.sh` sets that contract's code to empty on the fork, so the system call touches no storage and blocks build from local state for as long as anvil runs. Only a contract that reads old block hashes from that contract would notice. KompPay and the token do not. A pre-Prague `--hardfork` would also skip the call, but it drops EIP-7702, which delegated wallets on this chain use.
+- The first read of any account or token balance slot nobody has touched yet, for example a brand-new wallet. This cannot be fixed without an archive upstream. `fork.sh` warms dev accounts 3 to 9: for each one it sends a real fund, approve and subscribe, then reverts all of them with a snapshot. anvil keeps the cached reads after the revert, so these accounts can be funded, approve and subscribe for as long as anvil runs. Use them as burner wallets for anything longer than about 14 minutes. A fresh random address works only while `doctor.sh` exits 0.
 
 With an archive RPC in `KOMP_FORK_UPSTREAM` the second limit goes away.
 
@@ -82,7 +82,7 @@ All of these read `run/fork.env`.
 
 - `scripts/fund.sh <address> <whole-KOMP>`: impersonates `KOMP_HOLDER` (or finds another real holder from the token's Transfer logs when it runs short), sends a real `transfer`, checks the recipient balance rose by exactly that amount, and sends 1 ETH of gas from dev account 0 when the recipient has less than 0.1 ETH. Prints the transfer hash. The holder gets gas through `anvil_setBalance` on native ETH only.
 - `scripts/snapshot.sh`: prints an anvil snapshot id.
-- `scripts/revert.sh <id>`: rolls back to that snapshot and prints the new head. anvil drops that snapshot, every later snapshot, and every later block. It reverts everyone's transactions on this fork, not only yours.
+- `scripts/revert.sh <id>`: rolls back to that snapshot and prints the new head. anvil drops that snapshot id, so it works once, and every block after it. It reverts everyone's transactions on this fork, not only yours.
 - `scripts/mine.sh <n>`: mines n empty blocks and prints the new head.
 
 ## Doctor
