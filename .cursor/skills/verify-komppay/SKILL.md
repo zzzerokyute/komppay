@@ -1,6 +1,6 @@
 ---
 name: verify-komppay
-description: Start a local anvil fork of Robinhood Chain with KompPay deployed by script/Deploy.s.sol and real $KOMP available, then prove a real subscribe and a snapshot revert on it. Use to give the web app or the payment service a chain to drive, or to check KompPay against the live token.
+description: Start a local anvil fork of Robinhood Chain with KompPay deployed by script/Deploy.s.sol and real $KOMP available, then prove a real subscribe, the 48-hour burn share timelock, and a snapshot revert on it. Use to give the web app or the payment service a chain to drive, or to check KompPay against the live token.
 ---
 
 # Verify KompPay
@@ -22,7 +22,7 @@ The script:
 1. Finds a working upstream for `rpc.mainnet.chain.robinhood.com`. See "Upstream" below.
 2. Picks the fork block and starts `anvil` on `0.0.0.0:8545` with chain id 4663.
 3. Clears the code of the EIP-2935 block-hash history contract (`0x0000F90827F1C53a10cb7A02335B175320002935`) on the fork, so new blocks never need upstream state. See "Fork age" below.
-4. Runs `forge script script/Deploy.s.sol:Deploy --broadcast` with `KOMP_TOKEN` set to the real token, `KOMP_TREASURY_SAFE` set to anvil dev account 1, `KOMP_OWNER_SAFE` set to anvil dev account 2, and `KOMP_BURN_BPS=500`. Dev account 0 deploys. The dev accounts stand in for the treasury Safe and the owner Safe. A fork has no Safe to sign with. The broadcast record goes to `run/broadcast/`, so the repo's `broadcast/` stays clean.
+4. Runs `forge script script/Deploy.s.sol:Deploy --broadcast` with `KOMP_TOKEN` set to the real token, `KOMP_TREASURY_SAFE` set to anvil dev account 1, `KOMP_OWNER_SAFE` set to anvil dev account 2. `KOMP_BURN_BPS` reaches the script only when you export it, so by default the script's own default of 0 applies and the treasury gets every payment. Dev account 0 deploys. The dev accounts stand in for the treasury Safe and the owner Safe. A fork has no Safe to sign with. The broadcast record goes to `run/broadcast/`, so the repo's `broadcast/` stays clean.
 5. Reads `token()`, `treasury()`, `owner()` and `burnBps()` back from the deployed contract and stops if any differ.
 6. Warms the burner accounts (dev accounts 3 to 9). See "Fork age" below.
 7. Writes `run/fork.env`.
@@ -106,12 +106,27 @@ bash .cursor/skills/verify-komppay/scripts/prove.sh
 It writes `artifacts/prove/` and prints one line per check, then `PASS` or exits non-zero.
 
 1. `1-token.json`: chain id 4663, and the token's `symbol()` (`KOMP`), `name()`, `decimals()` and `totalSupply()` from the fork.
-2. A fresh wallet from `cast wallet new` is funded with exactly one month's price by `fund.sh`. It signs `approve` and `subscribe(accountId, 1, price)` with its own key. `2-subscribe-receipt.json` is the receipt with the `Subscribed` event. The checks: the event's account id, payer, months and amount; `burned` is `amount * burnBps / 10000`; `burned + toTreasury` equals the amount; total supply fell by `burned`; the treasury rose by `toTreasury`; KompPay holds zero after; the expiry is the block time plus 30 days.
+2. A fresh wallet from `cast wallet new` is funded with exactly one month's price by `fund.sh`. It signs `approve` and `subscribe(accountId, 1, price)` with its own key. `2-subscribe-receipt.json` is the receipt with the `Subscribed` event. The checks: the event's account id, payer, months and amount; `burned` is `amount * burnBps / 10000`, with `burnBps` read from the contract; `burned + toTreasury` equals the amount; total supply fell by `burned`; the treasury rose by `toTreasury`; KompPay holds zero after; the expiry is the block time plus 30 days. At a `burnBps` of 0 it also checks that `burned` is 0, the treasury rose by the full amount, total supply did not change, and the receipt has no `Transfer` to the zero address.
 3. It reverts to a snapshot taken before the funding. The fund, approve and subscribe receipts are gone, the head is back, and every balance, the total supply and the expiry are back.
 
 `summary.json` holds every hash, balance and check. `fund.log` names the holder.
 
 `prove.sh` reverts to its own snapshot at the end. That would also remove anyone else's work on the fork, so it refuses when the head has moved past `KOMPPAY_START_BLOCK`. Run it right after `fork.sh`, or set `KOMP_PROVE_SHARED=1` when a revert of the shared fork is fine.
+
+## Timelock
+
+```bash
+bash .cursor/skills/verify-komppay/scripts/timelock.sh
+```
+
+It proves the 48-hour burn share timelock against the real token and writes `artifacts/timelock/`. Run it right after `fork.sh`, or set `KOMP_PROVE_SHARED=1`, for the same reason as `prove.sh`. `KOMP_TIMELOCK_BPS` sets the share to propose, 1 through 1000, 500 by default.
+
+1. The owner (dev account 2) sends `proposeBurnBps`. An `executeBurnBps` call right after reverts with `BurnBpsNotReady`. A `proposeBurnBps` call from another account reverts with `OwnableUnauthorizedAccount`.
+2. The first warmed burner pays one month. The burn is still the deployed share.
+3. `evm_increaseTime` moves the clock by `BURN_BPS_DELAY` (48 hours) and `evm_mine` mines one block. The owner sends `executeBurnBps`, and `burnBps` becomes the proposed share.
+4. The burner pays again. Total supply falls by `price * share / 10000`, the treasury gets the rest, and KompPay holds zero.
+
+It then reverts to its own snapshot, so `burnBps` is back to the deployed share. `summary.json` holds the times, the two splits, and every check.
 
 ## Age check
 
@@ -128,12 +143,12 @@ mise exec -- forge test
 ROBINHOOD_RPC_URL=http://127.0.0.1:8544 mise exec -- forge test --match-contract KompPayForkTest
 ```
 
-Without `ROBINHOOD_RPC_URL` the two fork tests skip. With the forwarder running they fork the live chain head and run. Use `https://rpc.mainnet.chain.robinhood.com` instead when it resolves correctly. Those tests use `deal`, which writes token storage. The real-holder path is `prove.sh`.
+Without `ROBINHOOD_RPC_URL` the three fork tests skip. With the forwarder running they fork the live chain head and run. Use `https://rpc.mainnet.chain.robinhood.com` instead when it resolves correctly. Those tests use `deal`, which writes token storage. The real-holder path is `prove.sh`.
 
 ## What is not proven here
 
 - The Safes. The fork uses dev accounts for the treasury and the owner.
-- Ownership changes, `proposePrice` and `setBurnBps` on the fork. The unit, invariant and Halmos tests cover them.
+- Ownership changes, `proposePrice`, and `cancelBurnBps` on the fork. The unit, invariant and Halmos tests cover them. `timelock.sh` covers `proposeBurnBps` and `executeBurnBps`.
 - Anything after anvil stops. The fork is in memory. Rerun `fork.sh`.
 
 ## Cleanup
