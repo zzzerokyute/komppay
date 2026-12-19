@@ -46,7 +46,7 @@ contract KompPayHandler is StdUtils {
         if (afterPrice == 0 || afterPrice < before / 2 || afterPrice > before * 2) priceOutOfBand = true;
     }
 
-    function setBurnBps(uint16 bps) external {
+    function changeBurnBps(uint16 bps) external {
         pay.proposeBurnBps(uint16(bound(bps, 0, 1000)));
         VM.warp(block.timestamp + pay.BURN_BPS_DELAY());
         pay.executeBurnBps();
@@ -113,7 +113,7 @@ contract KompPayInvariantTest is Test {
         selectors[0] = handler.subscribe.selector;
         selectors[1] = handler.warp.selector;
         selectors[2] = handler.setPrice.selector;
-        selectors[3] = handler.setBurnBps.selector;
+        selectors[3] = handler.changeBurnBps.selector;
         selectors[4] = handler.gift.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
         targetContract(address(handler));
