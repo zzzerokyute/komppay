@@ -119,6 +119,46 @@ contract KompPayTest is Test {
         assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
     }
 
+    function test_subscribe_atZeroBpsSendsEverythingToTheTreasuryAndCallsNoBurn() public {
+        KompPay zeroPay = new KompPay(address(token), treasury, owner, 0);
+        bytes32 accountId = bytes32(uint256(18));
+        _fund(zeroPay, token, PRICE);
+        uint256 supplyBefore = token.totalSupply();
+
+        vm.expectCall(address(token), abi.encodeWithSelector(MockBurnToken.burn.selector), 0);
+        vm.expectEmit(true, true, false, true, address(zeroPay));
+        emit IKompPay.Subscribed(accountId, payer, 1, PRICE, 0, PRICE, block.timestamp + MONTH);
+
+        vm.prank(payer);
+        zeroPay.subscribe(accountId, 1, type(uint256).max);
+
+        assertEq(zeroPay.burnBps(), 0);
+        assertEq(token.balanceOf(treasury), PRICE);
+        assertEq(token.balanceOf(address(zeroPay)), 0);
+        assertEq(token.totalSupply(), supplyBefore);
+    }
+
+    function test_subscribe_checksTheBurnOnlyOnceTheShareIsAboveZero() public {
+        MockBurnKeepsBalance lying = new MockBurnKeepsBalance();
+        KompPay lyingPay = new KompPay(address(lying), treasury, owner, 0);
+        bytes32 accountId = bytes32(uint256(19));
+        _fund(lyingPay, lying, PRICE * 2);
+
+        vm.prank(payer);
+        lyingPay.subscribe(accountId, 1, PRICE);
+        assertEq(lying.balanceOf(treasury), PRICE);
+
+        _changeBurnBps(lyingPay, BURN_BPS);
+
+        vm.expectRevert(IKompPay.BurnFailed.selector);
+        vm.prank(payer);
+        lyingPay.subscribe(accountId, 1, PRICE);
+
+        assertEq(lying.balanceOf(payer), PRICE);
+        assertEq(lying.balanceOf(treasury), PRICE);
+        assertEq(lying.totalSupply(), PRICE * 2);
+    }
+
     function test_subscribe_makesNoBurnCallAtZeroBps() public {
         MockToken plain = new MockToken();
         KompPay plainPay = new KompPay(address(plain), treasury, owner, 0);
@@ -556,36 +596,127 @@ contract KompPayTest is Test {
         assertEq(token.balanceOf(treasury), TO_TREASURY * 3);
     }
 
-    function test_setBurnBps_isOwnerOnly() public {
+    function test_burnBpsChange_isOwnerOnly() public {
         vm.prank(payer);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
-        pay.setBurnBps(0);
+        pay.proposeBurnBps(0);
+
+        vm.prank(owner);
+        pay.proposeBurnBps(1000);
+        vm.warp(block.timestamp + pay.BURN_BPS_DELAY());
+
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.executeBurnBps();
+
+        vm.prank(payer);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, payer));
+        pay.cancelBurnBps();
+
         assertEq(pay.burnBps(), BURN_BPS);
+        assertEq(pay.proposedBurnBps(), 1000);
     }
 
-    function test_setBurnBps_revertsAboveTheCap() public {
+    function test_proposeBurnBps_revertsAboveTheCap() public {
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsAboveMax.selector, 1001));
-        pay.setBurnBps(1001);
+        pay.proposeBurnBps(1001);
+        assertEq(pay.burnBpsEffectiveAt(), 0);
+
+        vm.prank(owner);
+        pay.proposeBurnBps(1000);
+        assertEq(pay.proposedBurnBps(), 1000);
         assertEq(pay.burnBps(), BURN_BPS);
     }
 
-    function test_setBurnBps_changesTheNextSplitAtOnce() public {
+    function test_executeBurnBps_waitsFortyEightHours() public {
+        KompPay zeroPay = new KompPay(address(token), treasury, owner, 0);
         bytes32 accountId = bytes32(uint256(21));
-        _fund(pay, token, PRICE);
+        _fund(zeroPay, token, PRICE * 2);
+        uint256 effectiveAt = vm.getBlockTimestamp() + 48 hours;
+        assertEq(zeroPay.BURN_BPS_DELAY(), 48 hours);
 
-        vm.expectEmit(false, false, false, true, address(pay));
-        emit IKompPay.BurnBpsChanged(BURN_BPS, 1000);
+        vm.expectEmit(false, false, false, true, address(zeroPay));
+        emit IKompPay.BurnBpsProposed(BURN_BPS, effectiveAt);
         vm.prank(owner);
-        pay.setBurnBps(1000);
-        assertEq(pay.burnBps(), 1000);
+        zeroPay.proposeBurnBps(BURN_BPS);
+        assertEq(zeroPay.proposedBurnBps(), BURN_BPS);
+        assertEq(zeroPay.burnBpsEffectiveAt(), effectiveAt);
+
+        vm.warp(effectiveAt - 1);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsNotReady.selector, effectiveAt));
+        zeroPay.executeBurnBps();
 
         uint256 supplyBefore = token.totalSupply();
         vm.prank(payer);
-        pay.subscribe(accountId, 1, PRICE);
+        zeroPay.subscribe(accountId, 1, PRICE);
+        assertEq(token.totalSupply(), supplyBefore);
+        assertEq(token.balanceOf(treasury), PRICE);
 
-        assertEq(token.totalSupply(), supplyBefore - 10_000 ether);
-        assertEq(token.balanceOf(treasury), 90_000 ether);
+        vm.warp(effectiveAt);
+        vm.expectEmit(false, false, false, true, address(zeroPay));
+        emit IKompPay.BurnBpsChanged(0, BURN_BPS);
+        vm.prank(owner);
+        zeroPay.executeBurnBps();
+
+        assertEq(zeroPay.burnBps(), BURN_BPS);
+        assertEq(zeroPay.proposedBurnBps(), 0);
+        assertEq(zeroPay.burnBpsEffectiveAt(), 0);
+
+        vm.prank(payer);
+        zeroPay.subscribe(accountId, 1, PRICE);
+        assertEq(token.totalSupply(), supplyBefore - BURNED);
+        assertEq(token.balanceOf(treasury), PRICE + TO_TREASURY);
+    }
+
+    function test_cancelBurnBps_dropsTheProposal() public {
+        vm.prank(owner);
+        pay.proposeBurnBps(1000);
+
+        vm.prank(owner);
+        pay.cancelBurnBps();
+        assertEq(pay.proposedBurnBps(), 0);
+        assertEq(pay.burnBpsEffectiveAt(), 0);
+
+        vm.warp(block.timestamp + pay.BURN_BPS_DELAY());
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.NoProposal.selector);
+        pay.executeBurnBps();
+        assertEq(pay.burnBps(), BURN_BPS);
+    }
+
+    function test_proposeBurnBps_restartsTheDelay() public {
+        vm.prank(owner);
+        pay.proposeBurnBps(1000);
+        uint256 first = pay.burnBpsEffectiveAt();
+
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        uint256 restarted = vm.getBlockTimestamp() + pay.BURN_BPS_DELAY();
+        vm.prank(owner);
+        pay.proposeBurnBps(0);
+        assertEq(pay.proposedBurnBps(), 0);
+        assertEq(pay.burnBpsEffectiveAt(), restarted);
+
+        vm.warp(first);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsNotReady.selector, restarted));
+        pay.executeBurnBps();
+
+        vm.warp(restarted);
+        vm.prank(owner);
+        pay.executeBurnBps();
+        assertEq(pay.burnBps(), 0);
+    }
+
+    function test_executeBurnBps_revertsWithoutAProposal() public {
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.NoProposal.selector);
+        pay.executeBurnBps();
+
+        vm.prank(owner);
+        vm.expectRevert(IKompPay.NoProposal.selector);
+        pay.cancelBurnBps();
     }
 
     function test_applyPrice_revertsWithoutAProposal() public {
@@ -641,8 +772,8 @@ contract KompPayTest is Test {
         uint256 count = bound(uint256(months), 1, 255);
         gift = bound(gift, 0, 1e30);
 
+        _changeBurnBps(pay, bps);
         vm.startPrank(owner);
-        pay.setBurnBps(bps);
         pay.proposePrice(nextPrice);
         vm.warp(block.timestamp + pay.PRICE_DELAY());
         pay.applyPrice();
@@ -663,16 +794,19 @@ contract KompPayTest is Test {
         assertEq(token.balanceOf(address(pay)), 0);
     }
 
-    function testFuzz_setBurnBps(uint16 bps) public {
+    function testFuzz_proposeBurnBps(uint16 bps) public {
         vm.prank(owner);
         if (bps > 1000) {
             vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsAboveMax.selector, bps));
-            pay.setBurnBps(bps);
-            assertEq(pay.burnBps(), BURN_BPS);
+            pay.proposeBurnBps(bps);
+            assertEq(pay.burnBpsEffectiveAt(), 0);
         } else {
-            pay.setBurnBps(bps);
-            assertEq(pay.burnBps(), bps);
+            pay.proposeBurnBps(bps);
+            vm.warp(block.timestamp + pay.BURN_BPS_DELAY());
+            vm.prank(owner);
+            pay.executeBurnBps();
         }
+        assertEq(pay.burnBps(), bps > 1000 ? BURN_BPS : bps);
     }
 
     function testFuzz_expiryAndPrice(uint8 firstMonths, uint8 secondMonths, bytes32 accountId, uint32 gap) public {
@@ -717,6 +851,14 @@ contract KompPayTest is Test {
 
     function _deploy(MockToken coin) internal returns (KompPay) {
         return new KompPay(address(coin), treasury, owner, BURN_BPS);
+    }
+
+    function _changeBurnBps(KompPay target, uint16 bps) internal {
+        vm.prank(owner);
+        target.proposeBurnBps(bps);
+        vm.warp(vm.getBlockTimestamp() + target.BURN_BPS_DELAY());
+        vm.prank(owner);
+        target.executeBurnBps();
     }
 
     function _fund(KompPay target, MockToken coin, uint256 amount) internal {

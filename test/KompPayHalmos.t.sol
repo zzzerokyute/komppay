@@ -76,7 +76,9 @@ contract KompPayHalmosTest {
 
     function check_anyBurnBpsSplitsOnePayment(uint16 bps, bytes32 accountId) public {
         if (bps > 1000) return;
-        pay.setBurnBps(bps);
+        pay.proposeBurnBps(bps);
+        vm.warp(block.timestamp + 48 hours);
+        pay.executeBurnBps();
 
         uint256 supplyBefore = coin.totalSupply();
         pay.subscribe(accountId, 1, type(uint256).max);
@@ -88,15 +90,33 @@ contract KompPayHalmosTest {
         assert(burned <= PRICE / 10);
     }
 
-    function check_setBurnBpsCap(uint16 bps) public {
+    function check_proposeBurnBpsCap(uint16 bps) public {
         uint16 before = pay.burnBps();
-        (bool ok,) = address(pay).call(abi.encodeWithSignature("setBurnBps(uint16)", bps));
+        (bool ok,) = address(pay).call(abi.encodeWithSignature("proposeBurnBps(uint16)", bps));
         if (bps > 1000) {
+            assert(!ok);
+            assert(pay.burnBpsEffectiveAt() == 0);
+        } else {
+            assert(ok);
+            assert(pay.proposedBurnBps() == bps);
+        }
+        assert(pay.burnBps() == before);
+    }
+
+    function check_executeBurnBpsWaits(uint16 bps, uint32 wait) public {
+        if (bps > 1000) return;
+        uint16 before = pay.burnBps();
+        pay.proposeBurnBps(bps);
+        vm.warp(block.timestamp + wait);
+
+        (bool ok,) = address(pay).call(abi.encodeWithSignature("executeBurnBps()"));
+        if (wait < 48 hours) {
             assert(!ok);
             assert(pay.burnBps() == before);
         } else {
             assert(ok);
             assert(pay.burnBps() == bps);
+            assert(pay.burnBpsEffectiveAt() == 0);
         }
     }
 

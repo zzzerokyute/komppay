@@ -13,6 +13,7 @@ interface IKompPay {
     error PriceOutOfBounds(uint256 current, uint256 proposed);
     error NoProposal();
     error PriceNotReady(uint256 effectiveAt);
+    error BurnBpsNotReady(uint256 effectiveAt);
     error RenounceDisabled();
 
     event Subscribed(
@@ -26,12 +27,16 @@ interface IKompPay {
     );
     event PriceProposed(uint256 newPrice, uint256 effectiveAt);
     event PriceChanged(uint256 oldPrice, uint256 newPrice);
+    event BurnBpsProposed(uint16 newBurnBps, uint256 effectiveAt);
     event BurnBpsChanged(uint16 oldBurnBps, uint16 newBurnBps);
 
     function token() external view returns (address);
     function treasury() external view returns (address);
     function burnBps() external view returns (uint16);
+    function proposedBurnBps() external view returns (uint16);
+    function burnBpsEffectiveAt() external view returns (uint256);
     function MAX_BURN_BPS() external view returns (uint16);
+    function BURN_BPS_DELAY() external view returns (uint256);
     function price() external view returns (uint256);
     function proposedPrice() external view returns (uint256);
     function priceEffectiveAt() external view returns (uint256);
@@ -42,5 +47,7 @@ interface IKompPay {
     function proposePrice(uint256 newPrice) external;
     function applyPrice() external;
     function cancelPrice() external;
-    function setBurnBps(uint16 newBurnBps) external;
+    function proposeBurnBps(uint16 newBurnBps) external;
+    function executeBurnBps() external;
+    function cancelBurnBps() external;
 }

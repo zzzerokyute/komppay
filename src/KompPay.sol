@@ -15,11 +15,14 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
     uint256 public constant PRICE_DELAY = 48 hours;
     uint256 public constant INITIAL_PRICE = 100_000 ether;
     uint16 public constant MAX_BURN_BPS = 1000;
+    uint256 public constant BURN_BPS_DELAY = PRICE_DELAY;
 
     uint256 public price;
     uint256 public proposedPrice;
     uint256 public priceEffectiveAt;
     uint16 public burnBps;
+    uint16 public proposedBurnBps;
+    uint256 public burnBpsEffectiveAt;
 
     address public immutable token;
     address public immutable treasury;
@@ -91,11 +94,32 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
         priceEffectiveAt = 0;
     }
 
-    function setBurnBps(uint16 newBurnBps) external onlyOwner {
+    function proposeBurnBps(uint16 newBurnBps) external onlyOwner {
         if (newBurnBps > MAX_BURN_BPS) revert BurnBpsAboveMax(newBurnBps);
+
+        proposedBurnBps = newBurnBps;
+        uint256 effectiveAt = block.timestamp + BURN_BPS_DELAY;
+        burnBpsEffectiveAt = effectiveAt;
+        emit BurnBpsProposed(newBurnBps, effectiveAt);
+    }
+
+    function executeBurnBps() external onlyOwner {
+        uint256 effectiveAt = burnBpsEffectiveAt;
+        if (effectiveAt == 0) revert NoProposal();
+        if (block.timestamp < effectiveAt) revert BurnBpsNotReady(effectiveAt);
+
         uint16 oldBurnBps = burnBps;
+        uint16 newBurnBps = proposedBurnBps;
         burnBps = newBurnBps;
+        proposedBurnBps = 0;
+        burnBpsEffectiveAt = 0;
         emit BurnBpsChanged(oldBurnBps, newBurnBps);
+    }
+
+    function cancelBurnBps() external onlyOwner {
+        if (burnBpsEffectiveAt == 0) revert NoProposal();
+        proposedBurnBps = 0;
+        burnBpsEffectiveAt = 0;
     }
 
     function renounceOwnership() public pure override {

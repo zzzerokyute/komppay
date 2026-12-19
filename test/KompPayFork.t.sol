@@ -72,6 +72,38 @@ contract KompPayForkTest is Test {
         assertEq(pay.expiresAt(accountId), block.timestamp + MONTH);
     }
 
+    function test_fork_zeroShareSendsAllToTheTreasuryUntilTheTimelockRaisesIt() public {
+        if (!_fork()) return;
+
+        IERC20 token = IERC20(KOMP);
+        address treasury = makeAddr("treasury");
+        address owner = makeAddr("owner");
+        KompPay pay = new KompPay(KOMP, treasury, owner, 0);
+        address payer = makeAddr("payer");
+        bytes32 accountId = bytes32(uint256(2));
+        deal(KOMP, payer, PRICE * 2);
+        vm.prank(payer);
+        token.approve(address(pay), PRICE * 2);
+
+        uint256 supplyBefore = token.totalSupply();
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE);
+        assertEq(token.totalSupply(), supplyBefore);
+        assertEq(token.balanceOf(treasury), PRICE);
+
+        vm.prank(owner);
+        pay.proposeBurnBps(BURN_BPS);
+        vm.warp(block.timestamp + pay.BURN_BPS_DELAY());
+        vm.prank(owner);
+        pay.executeBurnBps();
+
+        vm.prank(payer);
+        pay.subscribe(accountId, 1, PRICE);
+        assertEq(token.totalSupply(), supplyBefore - BURNED);
+        assertEq(token.balanceOf(treasury), PRICE + TO_TREASURY);
+        assertEq(token.balanceOf(address(pay)), 0);
+    }
+
     function _fork() internal returns (bool) {
         string memory rpc = vm.envOr("ROBINHOOD_RPC_URL", string(""));
         if (bytes(rpc).length == 0) {

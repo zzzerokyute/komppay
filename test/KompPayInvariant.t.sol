@@ -47,7 +47,9 @@ contract KompPayHandler is StdUtils {
     }
 
     function setBurnBps(uint16 bps) external {
-        pay.setBurnBps(uint16(bound(bps, 0, 1000)));
+        pay.proposeBurnBps(uint16(bound(bps, 0, 1000)));
+        VM.warp(block.timestamp + pay.BURN_BPS_DELAY());
+        pay.executeBurnBps();
     }
 
     function gift(uint256 amount) external {
