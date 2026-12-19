@@ -6,7 +6,7 @@ set -euo pipefail
 
 started="$(date +%s)"
 KOMP_TOKEN="${KOMP_TOKEN:-$KOMP_TOKEN_DEFAULT}"
-BURN_BPS="${KOMP_BURN_BPS:-500}"
+BURN_BPS="${KOMP_BURN_BPS:-0}"
 
 if pid_alive "$RUN/anvil.pid" && [[ -f "$FORK_ENV" ]]; then
   rc=0
@@ -121,11 +121,13 @@ rpc "$LOCAL_RPC" anvil_setCode "[\"$HISTORY_STORAGE\",\"0x\"]" >/dev/null
 [[ "$(rpc "$LOCAL_RPC" eth_getCode "[\"$HISTORY_STORAGE\",\"latest\"]")" == "0x" ]] || die "could not clear the EIP-2935 history contract"
 
 # --- 4. Deploy with the repo's own script -----------------------------------
+# KOMP_BURN_BPS reaches forge only when the caller exported it, so an unset value tests the
+# script's own default of 0.
 rm -rf "$RUN/broadcast"
 (
   cd "$REPO"
   KOMP_TOKEN="$KOMP_TOKEN" KOMP_TREASURY_SAFE="$DEV_ADDR_1" KOMP_OWNER_SAFE="$DEV_ADDR_2" \
-    KOMP_BURN_BPS="$BURN_BPS" FOUNDRY_BROADCAST="$RUN/broadcast" \
+    FOUNDRY_BROADCAST="$RUN/broadcast" \
     mise exec -- forge script script/Deploy.s.sol:Deploy \
     --rpc-url "$LOCAL_RPC" --broadcast --private-key "$DEV_KEY_0"
 ) >"$RUN/deploy.log" 2>&1 || die "forge script failed; see $RUN/deploy.log"

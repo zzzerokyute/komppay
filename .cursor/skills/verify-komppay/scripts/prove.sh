@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prove the fork end to end and write the evidence to artifacts/prove/:
 #   1. the real token answers symbol() and totalSupply() on chain id 4663
-#   2. a fresh wallet funded with real $KOMP approves and subscribes; the split adds up on chain
+#   2. a fresh wallet funded with real $KOMP approves and subscribes; the split adds up on chain.
+#      At burnBps 0 the treasury gets the whole payment and nothing goes to the zero address.
 #   3. snapshot then revert removes those transactions and restores every balance
 # It takes a snapshot before it starts and reverts to it at the end, so it leaves the fork as it
 # found it. That revert would also remove anyone else's transactions made meanwhile, so it refuses
@@ -46,6 +47,7 @@ payer_key="$(jq -r '(.data // .)[0].private_key' <<<"$wallet")"
 umask 077
 echo "$payer_key" >"$RUN/prove-payer.key" # throwaway key, only ever used on this fork
 price="$(call "$KOMPPAY_ADDRESS" 'price()(uint256)')"
+burn_bps="$(call "$KOMPPAY_ADDRESS" 'burnBps()(uint16)')"
 whole="$(py 'import sys; print(int(sys.argv[1]) // 10**int(sys.argv[2]))' "$price" "$decimals")"
 account_id="$(fx cast keccak "verify-komppay:$payer")"
 
@@ -70,6 +72,9 @@ topic0="$(fx cast keccak 'Subscribed(bytes32,address,uint8,uint256,uint256,uint2
 event="$(jq -c --arg a "${KOMPPAY_ADDRESS,,}" --arg t "$topic0" \
   '[.logs[] | select((.address|ascii_downcase) == $a and .topics[0] == $t)] | first' <<<"$receipt")"
 [[ "$event" != "null" ]] || die "no Subscribed event in $sub_tx"
+zero_topic="0x$(printf '%064d' 0)"
+burn_logs="$(jq --arg a "${KOMP_TOKEN,,}" --arg t "$TRANSFER_TOPIC" --arg z "$zero_topic" \
+  '[.logs[] | select((.address|ascii_downcase) == $a and .topics[0] == $t and .topics[2] == $z)] | length' <<<"$receipt")"
 
 post_payer="$(bal "$payer")"
 post_treasury="$(bal "$KOMP_TREASURY")"
@@ -92,7 +97,7 @@ rev_supply="$(supply)"
 rev_expiry="$(call "$KOMPPAY_ADDRESS" 'expiresAt(bytes32)(uint256)' "$account_id")"
 
 # --- Checks and evidence ----------------------------------------------------
-export payer account_id price fund_tx approve_tx sub_tx event KOMP_BURN_BPS KOMPPAY_ADDRESS KOMP_TREASURY \
+export payer account_id price burn_bps burn_logs fund_tx approve_tx sub_tx event KOMPPAY_ADDRESS KOMP_TREASURY \
   pre_payer pre_treasury pre_pay pre_expiry funded supply0 supply1 supply2 post_payer post_treasury post_pay \
   post_expiry sub_block sub_time head0 head_before_revert head_after_revert gone_sub gone_approve gone_fund \
   rev_payer rev_treasury rev_pay rev_supply rev_expiry snap FORK_BLOCK FORK_STARTED_AT
@@ -109,7 +114,7 @@ checks = {
     "event payer matches": int(ev["topics"][2], 16) == int(e["payer"], 16),
     "event months is 1": months == 1,
     "event amount is the price": amount == price,
-    "burned is amount * burnBps / 10000": burned == amount * I("KOMP_BURN_BPS") // 10000,
+    "burned is amount * burnBps / 10000": burned == amount * I("burn_bps") // 10000,
     "burned + toTreasury == amount": burned + to_treasury == amount,
     "totalSupply fell by burned": I("supply1") - I("supply2") == burned,
     "treasury rose by toTreasury": I("post_treasury") - I("pre_treasury") == to_treasury,
@@ -129,6 +134,13 @@ checks = {
     "revert: totalSupply back": I("rev_supply") == I("supply0"),
     "revert: expiry back": I("rev_expiry") == I("pre_expiry"),
 }
+if I("burn_bps") == 0:
+    checks["burnBps 0: burned is 0"] = burned == 0
+    checks["burnBps 0: treasury rose by the full amount"] = I("post_treasury") - I("pre_treasury") == amount
+    checks["burnBps 0: no Transfer to the zero address"] = I("burn_logs") == 0
+    checks["burnBps 0: totalSupply unchanged"] = I("supply1") == I("supply2")
+else:
+    checks["burnBps above 0: burned is above 0"] = burned > 0
 summary = {
     "result": "PASS" if all(checks.values()) else "FAIL",
     "forkBlock": I("FORK_BLOCK"),
@@ -137,6 +149,8 @@ summary = {
     "accountId": e["account_id"],
     "txs": {"fund": e["fund_tx"], "approve": e["approve_tx"], "subscribe": e["sub_tx"]},
     "subscribeBlock": I("sub_block"),
+    "burnBps": I("burn_bps"),
+    "zeroAddressTransfers": I("burn_logs"),
     "Subscribed": {"months": months, "amount": str(amount), "burned": str(burned),
                    "toTreasury": str(to_treasury), "newExpiry": new_expiry},
     "balances": {
