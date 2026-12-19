@@ -10,4 +10,5 @@ exec mise x foundry@1.10.1 -- halmos \
     --function check_ \
     --forge-build-out cache/halmos-out \
     --statistics \
-    --no-status
+    --no-status \
+    "$@"
