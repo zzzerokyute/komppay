@@ -40,6 +40,10 @@ There is no paid bug bounty. If you ask for credit, we will name you in the rele
 
 The owner can change only the monthly price and the burn share. Each change waits 48 hours. The price stays between half and double the current price. The burn share stays from 0% through 10%. The deploy script sets it to 0. The owner cannot withdraw tokens and cannot upgrade the contract. A leaked or compromised owner key is in scope.
 
+The treasury address is immutable and fixed at deploy. Splitting the treasury and the owner into two Safes later requires a new deployment for the treasury side. The owner can still move with the two-step transfer.
+
+The target treasury allocation, meaning how the Safe spends what it receives, is Safe policy. The contract does not enforce it.
+
 ## Out of scope
 
 - the KOMP token itself

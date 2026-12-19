@@ -86,7 +86,7 @@ The on-chain `burnBps` is optional and stays at 0 by default. A burn can come fr
 | `expiresAt(bytes32 accountId)` | Expiry timestamp, or 0 when the id has never been paid |
 | `price()` | Current price per month |
 | `burnBps()` | Share of each payment that is burned, in basis points |
-| `proposedBurnBps()` | Pending burn share, or 0 |
+| `proposedBurnBps()` | Proposed burn share. A proposal of `0` is valid. A nonzero `burnBpsEffectiveAt()` is the pending indicator |
 | `burnBpsEffectiveAt()` | Time the pending burn share can be applied, or 0 when none is pending |
 | `treasury()` | Address that receives everything that is not burned |
 | `owner()` | Address that can change the price and the burn share |
