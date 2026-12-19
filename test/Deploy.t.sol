@@ -18,12 +18,15 @@ contract DeployTest is Test {
         vm.setEnv("KOMP_OWNER_SAFE", vm.toString(safe));
         Deploy deploy = new Deploy();
 
-        vm.setEnv("KOMP_BURN_BPS", "500");
+        assertFalse(vm.envExists("KOMP_BURN_BPS"), "unset KOMP_BURN_BPS to test the default");
         KompPay pay = deploy.run();
         assertEq(pay.token(), token);
         assertEq(pay.treasury(), safe);
         assertEq(pay.owner(), safe);
-        assertEq(pay.burnBps(), 500);
+        assertEq(pay.burnBps(), 0);
+
+        vm.setEnv("KOMP_BURN_BPS", "500");
+        assertEq(deploy.run().burnBps(), 500);
 
         vm.setEnv("KOMP_BURN_BPS", "1001");
         vm.expectRevert(abi.encodeWithSelector(IKompPay.BurnBpsAboveMax.selector, 1001));

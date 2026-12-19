@@ -10,7 +10,7 @@ contract Deploy is Script {
         address token = vm.envAddress("KOMP_TOKEN");
         address treasury = vm.envAddress("KOMP_TREASURY_SAFE");
         address owner = vm.envAddress("KOMP_OWNER_SAFE");
-        uint16 burnBps = SafeCast.toUint16(vm.envUint("KOMP_BURN_BPS"));
+        uint16 burnBps = SafeCast.toUint16(vm.envOr("KOMP_BURN_BPS", uint256(0)));
 
         vm.startBroadcast();
         pay = new KompPay(token, treasury, owner, burnBps);
