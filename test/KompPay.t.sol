@@ -23,11 +23,11 @@ import {MockToken} from "./mocks/MockToken.sol";
 contract KompPayTest is Test {
     using stdStorage for StdStorage;
 
-    uint256 internal constant PRICE = 100_000 ether;
+    uint256 internal constant PRICE = 74_000 ether;
     uint256 internal constant MONTH = 30 days;
     uint16 internal constant BURN_BPS = 500;
-    uint256 internal constant BURNED = 5_000 ether;
-    uint256 internal constant TO_TREASURY = 95_000 ether;
+    uint256 internal constant BURNED = 3_700 ether;
+    uint256 internal constant TO_TREASURY = 70_300 ether;
 
     KompPay internal pay;
     MockBurnToken internal token;

@@ -41,7 +41,7 @@ contract TinyToken {
 contract KompPayHalmosTest {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    uint256 private constant PRICE = 100_000 ether;
+    uint256 private constant PRICE = 74_000 ether;
     address private constant TREASURY = address(0xBEEF);
 
     TinyToken internal coin;

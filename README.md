@@ -20,7 +20,7 @@
 
 komppay is one contract. The bytecode stays as deployed. There is no withdraw function. The owner, set in the constructor, can change the monthly price and the burn share, each after a 48-hour wait, and cannot change anything else. The treasury is set in the constructor and never changes.
 
-A payer calls `subscribe` with an account id, a month count, and the most they will pay per month. The stored price starts at 100,000 KOMP. The call reverts when the stored price is above that cap. The contract pulls the stored price times the month count. It burns `burnBps` of that payment with `burn(uint256)` and sends everything else it holds to the treasury, including tokens already held. At a `burnBps` of 0 the treasury gets the whole payment. The account id's expiry then moves forward by 30 days for each month. Months already paid keep their expiry when the price changes.
+A payer calls `subscribe` with an account id, a month count, and the most they will pay per month. The stored price starts at 74,000 KOMP. The call reverts when the stored price is above that cap. The contract pulls the stored price times the month count. It burns `burnBps` of that payment with `burn(uint256)` and sends everything else it holds to the treasury, including tokens already held. At a `burnBps` of 0 the treasury gets the whole payment. The account id's expiry then moves forward by 30 days for each month. Months already paid keep their expiry when the price changes.
 
 `burnBps` is in basis points, so 500 burns 5%. It is at most 1000, which is 10%. The deploy script sets it to 0 unless you pass another value. At 0 the contract makes no burn call. Above 0 it checks that the burn lowered its balance by exactly the burn share, and reverts otherwise.
 
@@ -72,7 +72,7 @@ The on-chain `burnBps` is optional and stays at 0 by default. A burn can come fr
 
 ## Contract spec
 
-`price` starts at 100,000 KOMP, and the token uses 18 decimals. `MONTH` is 30 days. `PRICE_DELAY` is 48 hours. `BURN_BPS_DELAY` equals `PRICE_DELAY`. `MAX_BURN_BPS` is 1000.
+`price` starts at 74,000 KOMP, and the token uses 18 decimals. `MONTH` is 30 days. `PRICE_DELAY` is 48 hours. `BURN_BPS_DELAY` equals `PRICE_DELAY`. `MAX_BURN_BPS` is 1000.
 
 | Call | Effect |
 | --- | --- |
