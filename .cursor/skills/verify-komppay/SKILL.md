@@ -38,7 +38,7 @@ From cold it took 23 seconds on the Ubuntu VM, with no cached holder and a new f
 - `KOMP_TOKEN`: the real $KOMP address.
 - `KOMPPAY_ADDRESS`, `KOMPPAY_START_BLOCK`: the deployed contract and the block of its deploy transaction. Scan logs from this block.
 - `KOMP_TREASURY`, `KOMP_OWNER`, `KOMP_BURN_BPS`: what the contract was deployed with.
-- `KOMP_PRICE_WEI`: `price()` at deploy, 100000 KOMP.
+- `KOMP_PRICE_WEI`: `price()` at deploy, 74000 KOMP.
 - `KOMP_HOLDER`: the real holder that funds test wallets.
 - `KOMP_BURNERS`: the warmed dev accounts, comma separated.
 - `FORK_STARTED_AT`: unix time the fork was written.

@@ -13,7 +13,7 @@ contract KompPay is IKompPay, ReentrancyGuard, Ownable2Step {
 
     uint256 public constant MONTH = 30 days;
     uint256 public constant PRICE_DELAY = 48 hours;
-    uint256 public constant INITIAL_PRICE = 100_000 ether;
+    uint256 public constant INITIAL_PRICE = 74_000 ether;
     uint16 public constant MAX_BURN_BPS = 1000;
     uint256 public constant BURN_BPS_DELAY = PRICE_DELAY;
 

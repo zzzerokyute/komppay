@@ -8,11 +8,11 @@ import {KompPay} from "../src/KompPay.sol";
 contract KompPayForkTest is Test {
     address private constant KOMP = 0x11582724a2FF273B156a88e349B453c6C4288aB4;
     address private constant DEAD = 0x000000000000000000000000000000000000dEaD;
-    uint256 private constant PRICE = 100_000 ether;
+    uint256 private constant PRICE = 74_000 ether;
     uint256 private constant MONTH = 30 days;
     uint16 private constant BURN_BPS = 500;
-    uint256 private constant BURNED = 5_000 ether;
-    uint256 private constant TO_TREASURY = 95_000 ether;
+    uint256 private constant BURNED = 3_700 ether;
+    uint256 private constant TO_TREASURY = 70_300 ether;
 
     function test_fork_transferHasNoFeeAndBurnReducesSupply() public {
         if (!_fork()) return;
